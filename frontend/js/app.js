@@ -1,0 +1,331 @@
+/* Clipstack GUI — frontend logic. Tauri invoke bridge from `window.__TAURI__`. */
+
+const invoke = async (cmd, args = {}) => {
+  const t = window.__TAURI__;
+  if (!t) throw new Error("Tauri non disponible");
+  return t.core.invoke(cmd, args);
+};
+
+const el = (id) => document.getElementById(id);
+const state = { query: "", entries: [], stackIds: [], snippets: [], stats: null };
+
+function toast(msg) {
+  const t = el("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.remove("show"), 1800);
+}
+
+function confirmModal(title, text) {
+  return new Promise((resolve) => {
+    const m = el("confirm-modal");
+    el("confirm-title").textContent = title;
+    el("confirm-text").textContent = text;
+    m.classList.remove("hidden");
+    const cleanup = (v) => {
+      m.classList.add("hidden");
+      el("confirm-cancel").onclick = null;
+      el("confirm-ok").onclick = null;
+      resolve(v);
+    };
+    el("confirm-cancel").onclick = () => cleanup(false);
+    el("confirm-ok").onclick = () => cleanup(true);
+    m.onclick = (e) => { if (e.target === m) cleanup(false); };
+    document.addEventListener("keydown", function h(e) {
+      if (e.key === "Escape") { document.removeEventListener("keydown", h); cleanup(false); }
+    });
+  });
+}
+
+async function refresh() {
+  try {
+    const [entries, stackIds, stats] = await Promise.all([
+      state.query.trim() ? invoke("search_entries", { query: state.query, limit: null }) : invoke("list_entries", { limit: null, kind: null, pinned: null }),
+      invoke("list_stack"),
+      invoke("stats"),
+    ]);
+    state.entries = entries;
+    state.stackIds = stackIds;
+    state.stats = stats;
+    renderStats();
+    renderEntries();
+    renderStack();
+  } catch (err) {
+    toast("Erreur : " + err);
+  }
+}
+
+function renderStats() {
+  const s = state.stats;
+  if (!s) return;
+  el("stats-bar").innerHTML = `
+    <span class="stat"><b>${s.total}</b> entrées</span>
+    <span class="stat"><b>${s.pinned}</b> épinglées</span>
+    <span class="stat"><b>${s.secrets}</b> secrets</span>
+    ${s.by_kind.map(([k, n]) => `<span class="stat">${k} <b>${n}</b></span>`).join("")}
+  `;
+}
+
+function renderEntries() {
+  const ul = el("entries");
+  ul.innerHTML = "";
+  if (state.entries.length === 0) {
+    ul.innerHTML = `<li class="stack-empty">Aucune entrée. Exécutez <b>clipstack watch</b> dans le terminal pour capturer vos copiés.</li>`;
+    return;
+  }
+  for (const e of state.entries) {
+    const li = document.createElement("li");
+    li.className = "entry" + (e.pinned ? " pinned" : "");
+    li.dataset.id = e.id;
+    const kindClass = "kind-" + (e.kind || "text").toLowerCase();
+    li.innerHTML = `
+      <span class="kind-badge ${kindClass}">${escapeHtml(e.kind || "text")}</span>
+      <div class="body">
+        <div class="preview" title="${escapeAttr(e.preview)}">${escapeHtml(e.preview)}</div>
+        <div class="meta">${escapeHtml(e.ts_human)}</div>
+      </div>
+      <div class="actions">
+        <button class="icon-btn ${e.pinned ? "active" : ""}" data-action="pin" title="${e.pinned ? "Désépingler" : "Épingler"}">${e.pinned ? "★" : "☆"}</button>
+        <button class="icon-btn" data-action="stack" title="Ajouter à la pile de collage">⇄</button>
+        <button class="icon-btn" data-action="copy" title="Copier dans le presse-papiers">📋</button>
+        <button class="icon-btn danger" data-action="delete" title="Supprimer">🗑</button>
+      </div>
+    `;
+    ul.appendChild(li);
+  }
+}
+
+function renderStack() {
+  const ul = el("stack-items");
+  const n = state.stackIds.length;
+  el("stack-count").textContent = n;
+  if (n === 0) {
+    ul.innerHTML = `<li class="stack-empty">File vide — ajoutez du clip avec ⇄</li>`;
+    return;
+  }
+  ul.innerHTML = "";
+  state.stackIds.forEach((id, i) => {
+    const e = state.entries.find((x) => x.id === id);
+    const li = document.createElement("li");
+    li.textContent = `${i + 1}. ${e ? e.preview.slice(0, 32) : id}`;
+    li.title = i === 0 ? "Prochain → colle" : "";
+    if (i === 0) li.style.borderColor = "var(--accent)";
+    ul.appendChild(li);
+  });
+}
+
+async function renderSnippets() {
+  try {
+    state.snippets = await invoke("list_snippets");
+  } catch (err) {
+    state.snippets = [];
+  }
+  const ul = el("snippets-list");
+  ul.innerHTML = "";
+  if (!state.snippets.length) {
+    ul.innerHTML = `<li class="stack-empty">Aucun snippet.</li>`;
+    return;
+  }
+  for (const name of state.snippets) {
+    const li = document.createElement("li");
+    li.innerHTML = `<button class="chip" data-action="copy-snippet" data-name="${escapeAttr(name)}" title="Copier « ${escapeAttr(name)} »">${escapeHtml(name)}<span class="x" data-action="del-snippet" data-name="${escapeAttr(name)}" title="Supprimer">✕</span></button>`;
+    ul.appendChild(li);
+  }
+}
+
+function escapeHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
+  );
+}
+function escapeAttr(s) { return escapeHtml(s); }
+
+async function confirmSecretSteal(id, text) {
+  const e = state.entries.find((x) => x.id === id);
+  if (e && e.kind === "secret") {
+    return confirmModal("Copier un secret ?", text);
+  }
+  return true;
+}
+
+async function copyEntry(id) {
+  const ok = await confirmSecretSteal(
+    id,
+    "Ce clip est détecté comme un secret. Son contenu sera écrit en clair dans votre presse-papiers système. Voulez-vous vraiment continuer ?"
+  );
+  if (!ok) return;
+  try {
+    await invoke("copy_entry", { id });
+    toast("Copié ✓");
+  } catch (err) {
+    toast("Échec : " + err);
+  }
+}
+
+async function togglePin(id, pinned) {
+  try {
+    await invoke("toggle_pin", { id });
+    await refresh();
+  } catch (err) {
+    toast("Échec : " + err);
+  }
+}
+
+async function deleteEntry(id) {
+  const ok = await confirmModal("Supprimer ce clip ?", `La suppression de ${id} est irréversible.`);
+  if (!ok) return;
+  try {
+    await invoke("delete_entry", { id });
+    toast("Supprimé");
+    await refresh();
+  } catch (err) {
+    toast("Échec : " + err);
+  }
+}
+
+async function pushToStack(id) {
+  try {
+    if (state.stackIds.includes(id)) {
+      toast("Déjà en file");
+      return;
+    }
+    await invoke("push_to_stack", { id });
+    toast("Ajouté à la pile ✓");
+    await refresh();
+  } catch (err) {
+    toast("Échec : " + err);
+  }
+}
+
+async function stackNext() {
+  try {
+    const top = state.stackIds[0];
+    if (top) {
+      const ok = await confirmSecretSteal(
+        top,
+        "Le premier clip de la file est un secret. Il sera copié en clair dans le presse-papiers système. Voulez-vous vraiment continuer ?"
+      );
+      if (!ok) return;
+    }
+    const id = await invoke("stack_next");
+    if (id) toast("Coller prochain ✓ (" + id + ")");
+    else toast("File vide");
+    await refresh();
+  } catch (err) {
+    toast("Échec : " + err);
+  }
+}
+
+async function clearStack() {
+  const ok = await confirmModal("Vider la pile ?", "Tous les clips en file seront perdus.");
+  if (!ok) return;
+  try {
+    await invoke("clear_stack");
+    toast("Pile vidée");
+    await refresh();
+  } catch (err) {
+    toast("Échec : " + err);
+  }
+}
+
+function bindEvents() {
+  const search = el("search");
+  let t;
+  search.addEventListener("input", () => {
+    state.query = search.value;
+    clearTimeout(t);
+    t = setTimeout(refresh, 120);
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { search.value = ""; state.query = ""; refresh(); }
+    if (e.key === "Enter" && state.entries[0] && document.activeElement === search) {
+      copyEntry(state.entries[0].id);
+    }
+  });
+
+  el("entries").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-action]");
+    const li = e.target.closest("li.entry");
+    if (!li) return;
+    const id = li.dataset.id;
+    if (!btn) {
+      // click on the body: copy
+      await copyEntry(id);
+      return;
+    }
+    const action = btn.dataset.action;
+    if (action === "copy") await copyEntry(id);
+    else if (action === "pin") {
+      const pinned = li.classList.contains("pinned");
+      await togglePin(id, pinned);
+    } else if (action === "stack") await pushToStack(id);
+    else if (action === "delete") await deleteEntry(id);
+  });
+
+  el("btn-stack-next").addEventListener("click", stackNext);
+  el("btn-stack-clear").addEventListener("click", clearStack);
+
+  el("snippet-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = el("snippet-name").value.trim();
+    const value = el("snippet-value").value.trim();
+    if (!name || !value) return;
+    try {
+      await invoke("add_snippet", { name, content: value });
+      el("snippet-name").value = "";
+      el("snippet-value").value = "";
+      toast("Snippet « " + name + " » ajouté ✓");
+      await renderSnippets();
+    } catch (err) {
+      toast("Échec : " + err);
+    }
+  });
+
+  el("snippets-list").addEventListener("click", async (e) => {
+    const chip = e.target.closest(".chip");
+    if (!chip) return;
+    const name = chip.dataset.name;
+    if (e.target.classList.contains("x")) {
+      const ok = await confirmModal("Supprimer le snippet ?", `« ${name} » sera supprimé.`);
+      if (!ok) return;
+      try {
+        await invoke("delete_snippet", { name });
+        await renderSnippets();
+      } catch (err) { toast("Échec : " + err); }
+      return;
+    }
+    try {
+      await invoke("copy_snippet", { name });
+      toast("Snippet « " + name + " » copié ✓");
+    } catch (err) { toast("Échec : " + err); }
+  });
+
+  // Drag & drop de texte dans la fenêtre → enregistre le clip
+  document.addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("drag-over"); });
+  document.addEventListener("dragleave", (e) => { if (e.relatedTarget === null) document.body.classList.remove("drag-over"); });
+  document.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    document.body.classList.remove("drag-over");
+    const text = e.dataTransfer.getData("text/plain");
+    if (!text || !text.trim()) return;
+    try {
+      await invoke("save_clip", { text });
+      toast("Clip ajouté ✓");
+      await refresh();
+    } catch (err) {
+      toast("Échec : " + err);
+    }
+  });
+}
+
+function init() {
+  bindEvents();
+  refresh();
+  renderSnippets();
+  // Rafraîchit automatiquement quand les données changent (clipstack watch).
+  setInterval(refresh, 2000);
+}
+
+init();

@@ -6,14 +6,15 @@
 //!
 //! Usage : voir `clipstack help`.
 
-mod util;
-mod store;
-mod classify;
-mod search;
-mod stack;
-mod snippets;
-mod secrets;
-mod clipboard;
+// La logique partagée vit dans la crate `clipstack` (lib), aussi utilisée par la GUI.
+use clipstack::util;
+use clipstack::store;
+use clipstack::classify;
+use clipstack::search;
+use clipstack::stack;
+use clipstack::snippets;
+use clipstack::secrets;
+use clipstack::clipboard;
 
 use std::error::Error;
 use std::time::Duration;

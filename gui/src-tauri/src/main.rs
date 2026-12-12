@@ -1,0 +1,240 @@
+//! Clipstack GUI — backend Tauri (Windows / Linux / macOS).
+//!
+//! Thin IPC commands over the shared `clipstack` core (same as the CLI).
+//! The frontend is plain HTML/JS (no build step). Secrets are masked
+//! both in list previews and in content — never shown in the GUI.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use clipstack::{classify, clipboard, snippets, search, stack as paste_stack, store, util};
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+#[derive(Serialize, Clone)]
+struct EntryDto {
+    id: String,
+    ts_human: String,
+    kind: String,
+    pinned: bool,
+    preview: String,
+}
+
+impl From<&store::Entry> for EntryDto {
+    fn from(e: &store::Entry) -> Self {
+        let preview = if e.kind == "secret" {
+            util::mask_secret(&e.preview)
+        } else {
+            e.preview.clone()
+        };
+        EntryDto {
+            id: e.id.clone(),
+            ts_human: util::fmt_datetime(e.ts),
+            kind: e.kind.clone(),
+            pinned: e.pinned,
+            preview,
+        }
+    }
+}
+
+fn to_err<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}
+
+/// Liste les entrées (masqués si secret), du plus récent au plus ancien.
+#[tauri::command]
+fn list_entries(limit: Option<usize>, kind: Option<String>, pinned: Option<bool>) -> Vec<EntryDto> {
+    let entries = store::load_entries().unwrap_or_default();
+    let limit = limit.unwrap_or(50).min(200);
+    let kind_filter = kind.unwrap_or_default();
+    let pinned_only = pinned.unwrap_or(false);
+    entries
+        .iter()
+        .filter(|e| !pinned_only || e.pinned)
+        .filter(|e| kind_filter.is_empty() || e.kind == kind_filter)
+        .take(limit)
+        .map(|e| EntryDto::from(e))
+        .collect()
+}
+
+/// Recherche floue sur les entrées (mêmes règles que le CLI).
+#[tauri::command]
+fn search_entries(query: String, limit: Option<usize>) -> Vec<EntryDto> {
+    let now = util::now_unix();
+    let entries = store::load_entries().unwrap_or_default();
+    let mut scored: Vec<(&store::Entry, i32)> = entries
+        .iter()
+        .filter_map(|e| {
+            let age = (now - e.ts).max(0) as u32 / 86400;
+            search::fuzzy_score(&query, &e.preview, age).map(|s| (e, s))
+        })
+        .collect();
+    scored.sort_by(|a, b| b.1.cmp(&a.1));
+    scored
+        .into_iter()
+        .take(limit.unwrap_or(30))
+        .map(|(e, _)| EntryDto::from(e))
+        .collect()
+}
+
+/// Renvoie le contenu de l'entrée. Les secrets sont masqués (toujours).
+#[tauri::command]
+fn get_content(id: String) -> String {
+    if let Ok(content) = store::get_content(&id) {
+        if let Ok(entries) = store::load_entries() {
+            if let Some(e) = entries.iter().find(|e| e.id == id) {
+                if e.kind == "secret" {
+                    return util::mask_secret(&content);
+                }
+            }
+        }
+        content
+    } else {
+        String::new()
+    }
+}
+
+/// Recopie l'entrée dans le presse-papiers système.
+#[tauri::command]
+fn copy_entry(id: String) -> Result<(), String> {
+    let content = store::get_content(&id).map_err(to_err)?;
+    clipboard::write_clipboard(&content).map_err(to_err)
+}
+
+/// Bascule l'état épinglé d'une entrée.
+#[tauri::command]
+fn toggle_pin(id: String) -> Result<bool, String> {
+    let entries = store::load_entries().map_err(to_err)?;
+    let idx = store::find_index(&entries, &id)?;
+    let new_pinned = !entries[idx].pinned;
+    store::set_pin(&id, new_pinned).map_err(to_err)?;
+    Ok(new_pinned)
+}
+
+/// Supprime une entrée (confirmation faite côté frontend).
+#[tauri::command]
+fn delete_entry(id: String) -> Result<(), String> {
+    store::delete_entry(&id).map_err(to_err)?;
+    Ok(())
+}
+
+/// Ajoute un clip à la pile de collage (FIFO).
+#[tauri::command]
+fn push_to_stack(id: String) -> Result<usize, String> {
+    paste_stack::push_stack(&id).map_err(to_err)?;
+    paste_stack::stack_len().map_err(to_err)
+}
+
+/// Colle le premier clip de la file (dans l'ordre) et le retire —
+/// comportement « paste stack » d'ORTU.
+#[tauri::command]
+fn stack_next() -> Result<Option<String>, String> {
+    let id = paste_stack::pop_stack().map_err(to_err)?;
+    if let Some(ref id) = id {
+        let content = store::get_content(id).map_err(to_err)?;
+        clipboard::write_clipboard(&content).map_err(to_err)?;
+    }
+    Ok(id)
+}
+
+/// Liste les ids de la pile (dans l'ordre).
+#[tauri::command]
+fn list_stack() -> Result<Vec<String>, String> {
+    paste_stack::list_queue().map_err(to_err)
+}
+
+/// Vide la pile de collage.
+#[tauri::command]
+fn clear_stack() -> Result<(), String> {
+    paste_stack::clear_stack().map_err(to_err)
+}
+
+#[derive(Serialize)]
+struct StatsDto {
+    total: usize,
+    pinned: usize,
+    secrets: usize,
+    by_kind: Vec<(String, usize)>,
+}
+
+/// Statistiques (nombre d'entrées, épinglées, secrets, par type).
+#[tauri::command]
+fn stats() -> StatsDto {
+    let entries = store::load_entries().unwrap_or_default();
+    let total = entries.len();
+    let pinned = entries.iter().filter(|e| e.pinned).count();
+    let secrets = entries.iter().filter(|e| e.kind == "secret").count();
+    let mut by_kind: BTreeMap<String, usize> = BTreeMap::new();
+    for e in &entries {
+        *by_kind.entry(e.kind.clone()).or_insert(0) += 1;
+    }
+    StatsDto {
+        total,
+        pinned,
+        secrets,
+        by_kind: by_kind.into_iter().collect::<Vec<(String, usize)>>(),
+    }
+}
+
+/// Liste les snippets.
+#[tauri::command]
+fn list_snippets() -> Result<Vec<String>, String> {
+    snippets::list_snippets().map_err(to_err)
+}
+
+/// Crée ou met à jour un snippet.
+#[tauri::command]
+fn add_snippet(name: String, content: String) -> Result<(), String> {
+    snippets::add_snippet(&name, &content).map_err(to_err)
+}
+
+/// Recopie un snippet dans le presse-papiers système.
+#[tauri::command]
+fn copy_snippet(name: String) -> Result<(), String> {
+    let content = snippets::get_snippet(&name)
+        .map_err(to_err)?
+        .ok_or_else(|| format!("snippet « {} » introuvable", name))?;
+    clipboard::write_clipboard(&content).map_err(to_err)
+}
+
+/// Supprime un snippet.
+#[tauri::command]
+fn delete_snippet(name: String) -> Result<bool, String> {
+    snippets::delete_snippet(&name).map_err(to_err)
+}
+
+/// Enregistre un nouveau clip (ex : glisser-déposer depuis la fenêtre).
+/// Auto-catégorisé via le classifyur partagé.
+#[tauri::command]
+fn save_clip(text: String) -> Result<String, String> {
+    let trimmed = text.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("le contenu est vide".to_string());
+    }
+    let kind = classify::classify(&trimmed).as_str().to_string();
+    let id = store::add_entry(&kind, &trimmed).map_err(to_err)?;
+    Ok(id)
+}
+
+fn main() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            list_entries,
+            search_entries,
+            get_content,
+            copy_entry,
+            toggle_pin,
+            delete_entry,
+            push_to_stack,
+            stack_next,
+            list_stack,
+            clear_stack,
+            stats,
+            list_snippets,
+            add_snippet,
+            copy_snippet,
+            delete_snippet,
+            save_clip
+        ])
+        .run(tauri::generate_context!())
+        .expect("error running Clipstack GUI");
+}

@@ -7,6 +7,7 @@
 ## Fonctionnalités
 
 - **Capture automatique** du presse-papiers (thread dédié, 500 ms, désactivable via le bouton **Auto** dans la fenêtre).
+- **Popup type ORTU** — fenêtre compacte toujours au premier plan, masquée du taskbar ; **Alt+V** affiche/masque la fenêtre.
 - **Historique local** — chaque copie est enregistrée (timestamp, type, contenu) dans `~/.clipstack/`.
 - **Auto-catégorisation** — URL, Code, JSON, Shell, Chemin, Secrets, Texte.
 - **Recherche floue** — sous-séquence avec bonus substring/préfixe et récence (déterministe).
@@ -76,7 +77,7 @@ gui-error.log        # log d'erreur au premier lancement (si échec)
 ## Roadmap
 
 - [x] Thème clair/sombre (persisté via localStorage)
-- [ ] Popup type ORTU (raccourci global)
+- [x] Popup type ORTU — fenêtre compacte always-on-top + raccourci global Alt+V (masquable/affichable)
 - [ ] Cryptage AES-256-GCM des secrets au repos (`aes-gcm` crate)
 - [ ] FTS5 (`rusqlite`) pour passer au-delà de 10^4 entrées
 - [ ] Capture d'images/fichiers (`arboard`)

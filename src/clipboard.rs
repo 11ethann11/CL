@@ -9,6 +9,10 @@ use std::io::Write;
 use std::process::{Command, Output, Stdio};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+// Les variantes existent pour tous les OS supportés (Wayland/X11/macOS/Windows/autres) —
+// construites uniquement selon `backend()` et `#[cfg]`, d'où les variants "non construits"
+// selon la plateforme de build. Volontairement allow(dead_code).
+#[allow(dead_code)]
 pub enum Backend {
     Wayland,
     X11,

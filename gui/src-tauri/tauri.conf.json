@@ -14,13 +14,13 @@
     "windows": [
       {
         "label": "main",
-        "title": "Clipstack — presse-papiers",
-        "width": 660,
-        "height": 620,
+        "title": "Clipstack",
+        "width": 470,
+        "height": 580,
         "center": true,
-        "resizable": true,
-        "fullscreen": false,
-        "maximized": false
+        "resizable": false,
+        "skipTaskbar": true,
+        "alwaysOnTop": true
       }
     ]
   },

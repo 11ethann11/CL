@@ -9,6 +9,11 @@ license = "MIT"
 # snippets, masquage des secrets, accès presse-papiers).
 # L'application GUI est dans gui/src-tauri (package `clipstack-gui`).
 
+[dependencies]
+# Cryptage des secrets au repos (AES-256-GCM).
+aes-gcm = "0.10"
+rand = "0.8"
+
 [lib]
 name = "clipstack"
 path = "src/lib.rs"

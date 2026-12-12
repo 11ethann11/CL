@@ -71,7 +71,7 @@ function renderEntries() {
   const ul = el("entries");
   ul.innerHTML = "";
   if (state.entries.length === 0) {
-    ul.innerHTML = `<li class="stack-empty">Aucune entrée. Exécutez <b>clipstack watch</b> dans le terminal pour capturer vos copiés.</li>`;
+    ul.innerHTML = `<li class="stack-empty">Aucune entrée. Copiez du contenu — il apparaît automatiquement.</li>`;
     return;
   }
   for (const e of state.entries) {
@@ -343,6 +343,42 @@ async function loadDiagnostics() {
   }
 }
 
+let captureOn = false;
+
+function setCaptureState(on) {
+  captureOn = !!on;
+  const btn = el("capture-toggle");
+  if (!btn) return;
+  btn.classList.toggle("on", captureOn);
+  btn.title = captureOn
+    ? "Capture automatique : ON — cliquer pour couper l'écoute"
+    : "Capture automatique : OFF — cliquer pour activer";
+}
+
+async function initCapture() {
+  try {
+    const v = await invoke("capture_status");
+    setCaptureState(!!v);
+  } catch (_) {
+    setCaptureState(false);
+  }
+  const toggleBtn = el("capture-toggle");
+  if (!toggleBtn) return;
+  toggleBtn.addEventListener("click", async () => {
+    try {
+      const next = await invoke("set_capture", { enabled: !captureOn });
+      setCaptureState(!!next);
+      toast(next ? "Capture automatique activée ✓" : "Capture automatique désactivée");
+    } catch (err) {
+      toast("Échec : " + err);
+    }
+  });
+  // Rafraîchissement immédiat à chaque copie capturée.
+  if (window.__TAURI__ && window.__TAURI__.event && window.__TAURI__.event.listen) {
+    window.__TAURI__.event.listen("clip_captured", () => refresh()).catch(() => {});
+  }
+}
+
 async function init() {
   if (!window.__TAURI__) {
     fatal("Interface Tauri introuvable (window.__TAURI__ absent). L'app ne peut pas charger.");
@@ -350,9 +386,10 @@ async function init() {
   }
   bindEvents();
   loadDiagnostics();   // fire-and-forget, erreurs déjà loggées dans la page
+  initCapture();       // sync de l'état de capture + toggle + événement live
   refresh();           // mêmes erreurs → toast (pas de fatal overlay)
   renderSnippets();
-  setInterval(refresh, 2000);
+  setInterval(refresh, 4000);  // fallback lent, le live passe par clip_captured
 }
 
 init().catch((err) => {

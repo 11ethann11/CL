@@ -4,7 +4,7 @@
 
 use crate::util;
 
-/// Liste les entrée comme un tableau d'id + label lisible pour le CLI.
+/// Liste les entrées comme un tableau d'id + label lisible.
 pub fn format_secret_line(id: &str, preview: &str) -> String {
     format!("  {:<12} {}", id, util::mask_secret(preview))
 }

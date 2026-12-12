@@ -5,13 +5,13 @@ edition = "2021"
 description = "Clipstack — presse-papiers local et open source pour PC, façon ORTU (Tauri + Rust)"
 license = "MIT"
 
+# Cœur partagé (historique, classification, recherche, pile de collage,
+# snippets, masquage des secrets, accès presse-papiers).
+# L'application GUI est dans gui/src-tauri (package `clipstack-gui`).
+
 [lib]
 name = "clipstack"
 path = "src/lib.rs"
-
-[[bin]]
-name = "clipstack"
-path = "src/main.rs"
 
 [profile.release]
 opt-level = 3

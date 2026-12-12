@@ -49,6 +49,22 @@
     </section>
   </main>
 
+  <details id="diagnostics" class="diagnostics">
+    <summary>Diagnostics</summary>
+    <pre id="diagnostics-body" class="diagnostics-body">Chargement…</pre>
+  </details>
+
+  <div id="fatal" class="fatal hidden">
+    <h2>⚠ Clipstack GUI n'a pas pu démarrer</h2>
+    <p id="fatal-text"></p>
+    <ul class="fatal-hints">
+      <li>Construire la GUI : <code>cd gui/src-tauri</code> puis <code>cargo build --release</code></li>
+      <li>Lancer : <code>gui/src-tauri/target/release/clipstack-gui.exe</code></li>
+      <li>Windows : vérifier la <b>WebView2 Runtime</b> (incluse par défaut sur Windows 11)</li>
+      <li>Log détail : <code>~/.clipstack/gui-error.log</code></li>
+    </ul>
+  </div>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <div id="confirm-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">

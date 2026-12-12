@@ -35,13 +35,15 @@ Prérequis : toolchain Rust (≥ 1.70) + `tauri` CLI optionnel.
 # À la racine du dépôt
 cd gui/src-tauri
 cargo build --release
-# Le binaire : ./target/release/clipstack-gui
-# (ou via : cargo tauri build  → installeur .exe / .dmg / .AppImage)
+# Le binaire : gui/src-tauri/target/release/clipstack-gui
+# (ou : cargo tauri build  → installeur .exe / .dmg / .AppImage)
 ```
 
-Le CLI (`clipstack`) reste disponible au même niveau de dépôt et partage le même stockage `~/.clipstack/`. Pour capturer le presse-papiers en continu, laissez le CLI en arrière-plan : `clipstack watch` (ou utilisez la capture au-dessus).
+Le CLI (`clipstack`) reste disponible au même niveau de dépôt et partage le même stockage `~/.clipstack/`. **En double-cliquant le CLI sans argument, il lance la GUI si elle est disponible** (même dossier ou `gui/src-tauri/target/release/`) ; sinon il affiche l'usage et un hint de build.
 
-**Remarque :** la GUI charge les données de `~/.clipstack/` que le CLI remplit ; les deux cohabitent. La fenêtre affiche et recopie les clips ; l'ajout manuel se fait par glisser-déposer de texte dans la fenêtre.
+**Remarque :** la GUI charge les données de `~/.clipstack/` que le CLI remplit ; les deux cohabitent. La fenêtre affiche et recopie les clips ; l'ajout manuel se fait par glisser-déposer de texte dans la fenêtre. Pour capturer les copies en continu, lancez `clipstack watch` en arrière-plan.
+
+**Si la fenêtre ne s'ouvre pas :** lancez l'exe directement (`gui/src-tauri/target/release/clipstack-gui.exe`) — une petite fenêtre console apparaîtra en cas d'erreur (log détaillé dans `~/.clipstack/gui-error.log`). Sur Windows, vérifiez que la **WebView2 Runtime** est présente (incluse par défaut sur Windows 11). Note : la GUI n'utilise volontairement pas `windows_subsystem = "windows"` afin que les erreurs de démarrage soient visibles ; la fenêtre console apparaîtra pour un premier build.
 
 ## Installation (CLI)
 

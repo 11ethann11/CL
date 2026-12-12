@@ -320,12 +320,42 @@ function bindEvents() {
   });
 }
 
-function init() {
+function fatal(msg) {
+  const box = el("fatal");
+  if (!box) return;
+  const text = el("fatal-text");
+  if (text) text.textContent = msg;
+  box.classList.remove("hidden");
+  console.error("Fatal:", msg);
+}
+
+async function loadDiagnostics() {
+  try {
+    const d = await invoke("diagnostics");
+    el("diagnostics-body").textContent = [
+      `Version     ${d.version}`,
+      `Données     ${d.data_dir}`,
+      `Entrées     ${d.entries}   Pile ${d.stack_len}   Snippets ${d.snippets}`,
+      `Presse-pap. ${d.clipboard_backend}`,
+    ].join("\n");
+  } catch (err) {
+    el("diagnostics-body").textContent = "Diagnostics indisponibles : " + err;
+  }
+}
+
+async function init() {
+  if (!window.__TAURI__) {
+    fatal("Interface Tauri introuvable (window.__TAURI__ absent). L'app ne peut pas charger.");
+    return;
+  }
   bindEvents();
-  refresh();
+  loadDiagnostics();   // fire-and-forget, erreurs déjà loggées dans la page
+  refresh();           // mêmes erreurs → toast (pas de fatal overlay)
   renderSnippets();
-  // Rafraîchit automatiquement quand les données changent (clipstack watch).
   setInterval(refresh, 2000);
 }
 
-init();
+init().catch((err) => {
+  // Vitrine visible : l'erreur n'est plus silencieuse.
+  fatal("Erreur fatale : " + (err && err.message ? err.message : err));
+});

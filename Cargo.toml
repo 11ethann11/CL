@@ -5,6 +5,10 @@ edition = "2021"
 description = "Clipstack — presse-papiers local et open source pour PC, façon ORTU (Tauri + Rust)"
 license = "MIT"
 
+[lib]
+name = "clipstack"
+path = "src/lib.rs"
+
 [[bin]]
 name = "clipstack"
 path = "src/main.rs"

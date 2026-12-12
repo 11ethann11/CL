@@ -1,0 +1,22 @@
+[package]
+name = "clipstack-gui"
+version = "0.1.0"
+edition = "2021"
+description = "Clipstack — interface graphique Tauri pour le gestionnaire de presse-papiers local (façon ORTU)"
+license = "MIT"
+
+[[bin]]
+name = "clipstack-gui"
+path = "src/main.rs"
+
+[dependencies]
+clipstack = { path = "../.." }
+tauri = { version = "2" }
+serde = { version = "1", features = ["derive"] }
+
+[build-dependencies]
+tauri-build = { version = "2" }
+
+[profile.release]
+opt-level = 3
+lto = true

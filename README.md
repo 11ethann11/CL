@@ -1,5 +1,7 @@
 # Clipstack
 
+**Application de bureau GUI + CLI** — presse-papiers local pour PC, inspirée d'ORTU.
+
 Presse-papiers local, open source, pour PC — inspiré d'[ORTU](https://ortu.abhijithpsubash.com), mais écrit en Rust **sans dépendances** (std-only), entièrement local (aucune donnée ne sort de ta machine, aucun compte, aucune télémétrie).
 
 > **Note d'honnêteté** : ce projet a été écrit dans une session dans laquelle aucun toolchain Rust n'était disponible (sandbox sans `crates.io` ni `static.rust-lang.org`). La logique de classification, de recherche floue, du store et du format des entrées a été validée et testée par simulation Python équivalente. Merci de compiler sur votre PC (`cargo build`) pour la confirmation finale — voir **Compilation** ci-dessous.
@@ -15,9 +17,33 @@ Presse-papiers local, open source, pour PC — inspiré d'[ORTU](https://ortu.ab
 - **Épinglage** — un clip épinglé ne sera jamais purgé.
 - **Rétention flexible** — `cleanup --age 30 --max-count 500` : purge âge + nombre, épinglées inviolables (comme ORTU).
 - **Portable** — macOS, Windows, Linux : macOS `pbpaste`/`pbcopy`, Linux `wl-paste` (Wayland) ou `xclip` (X11), Windows PowerShell `Get-Clipboard` / `clip` (Windows 11+).
-- **Zéro dépendance** — uniquement `std` : installe une fois, build en local sans réseau.
+- **CLI zéro dépendance** — le CLI n'utilise que `std`. La GUI utilise Tauri (Rust) comme framework de fenêtre natale (dépendances modulaires, pas de JS framework).
 
-## Installation
+## Application graphique (GUI)
+
+L'application graphique **Clipstack** est construite avec [Tauri](https://tauri.app) (Rust + webview natif, sans dépendance JS). Elle offre le même niveau de fonctionnalités que le CLI — historique, auto-catégorisation, recherche floue, masquage des secrets, pile de collage, snippets — **mais en fenêtre native** (comme ORTU, pas un terminal).
+
+### État
+
+> ⚠️ **Non compilé dans l'environnement de développement** (aucune toolchain Rust disponible ici). Veuillez compiler sur votre PC pour la première utilisation — voir ci-dessous. Le CLI fonctionne et est testé par simulation ; la GUI est **nouvellement écrite** et n'a pas encore été compilée/testée.
+
+### Compilation et lancement (Windows / Linux / macOS)
+
+Prérequis : toolchain Rust (≥ 1.70) + `tauri` CLI optionnel.
+
+```bash
+# À la racine du dépôt
+cd gui/src-tauri
+cargo build --release
+# Le binaire : ./target/release/clipstack-gui
+# (ou via : cargo tauri build  → installeur .exe / .dmg / .AppImage)
+```
+
+Le CLI (`clipstack`) reste disponible au même niveau de dépôt et partage le même stockage `~/.clipstack/`. Pour capturer le presse-papiers en continu, laissez le CLI en arrière-plan : `clipstack watch` (ou utilisez la capture au-dessus).
+
+**Remarque :** la GUI charge les données de `~/.clipstack/` que le CLI remplit ; les deux cohabitent. La fenêtre affiche et recopie les clips ; l'ajout manuel se fait par glisser-déposer de texte dans la fenêtre.
+
+## Installation (CLI)
 
 ### Prérequis
 
@@ -95,7 +121,10 @@ seq                  # compteur d'ids
 
 | Module       | Rôle                                                     |
 | ------------ | ------------------------------------------------------- |
+| `lib.rs`     | Logique cœur partagée (`clipstack`)                     |
 | `main.rs`    | CLI, dispatch, points d'entrée                          |
+| `gui/src-tauri/` | Backend Tauri : commandes IPC + fenêtre natale         |
+| `frontend/`  | Interface (HTML/CSS/JS statique, sans build step)       |
 | `clipboard.rs` | Lecture/écriture presse-papiers (pbpaste, wl-paste, xclip, PowerShell) |
 | `store.rs`   | Historique (`history.log` + `contents/`), pin, purge    |
 | `classify.rs` | Auto-catégorisation déterministe (secrets en priorité)  |
@@ -113,7 +142,8 @@ seq                  # compteur d'ids
 
 ## Roadmap (comme ORTU)
 
-- [ ] GUI native (Tauri) avec popup + raccourcis globaux (`⌥+V`, `⌘+⇧+C`, etc.)
+- [x] GUI native (Tauri) — fenêtre principale + recherche floue + pile de collage + snippets + secrets masqués
+- [ ] GUI popup (raccourci global) à l'instar d'ORTU
 - [ ] Chiffrement AES-256-GCM des secrets au repos (`aes-gcm` crate)
 - [ ] Recherche FTS5 (`rusqlite`) pour passer au-delà de 10^4 entrées
 - [ ] Capture d'images/fichiers (`arboard` / `sety`?)

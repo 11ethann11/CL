@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Clipstack</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">▤</span>
+      <span class="brand-name">Clipstack</span>
+    </div>
+    <div class="search-wrap">
+      <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/>
+        <line x1="16.5" y1="16.5" x2="21" y2="21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <input id="search" type="text" placeholder="Rechercher un clip…" autocomplete="off" autofocus />
+    </div>
+  </header>
+
+  <main>
+    <section id="stats-bar" class="stats-bar" aria-live="polite"></section>
+    <ul id="entries" class="entries" aria-live="polite"></ul>
+
+    <section class="stack">
+      <div class="stack-head">
+        <div class="stack-title">Pile de collage <span id="stack-count" class="pill">0</span></div>
+        <div class="stack-actions">
+          <button id="btn-stack-next" class="btn btn-primary" title="Colle le prochain clip de la file">Coller le prochain</button>
+          <button id="btn-stack-clear" class="btn btn-ghost" title="Vide la file">Vider</button>
+        </div>
+      </div>
+      <ul id="stack-items" class="stack-items"></ul>
+    </section>
+
+    <section class="snippets">
+      <div class="snippets-head">
+        <div class="stack-title">Snippets</div>
+      </div>
+      <form id="snippet-form" autocomplete="off">
+        <input id="snippet-name" type="text" placeholder="nom" required />
+        <input id="snippet-value" type="text" placeholder="contenu" required />
+        <button type="submit" class="btn">Ajouter</button>
+      </form>
+      <ul id="snippets-list" class="snippets-list"></ul>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <div id="confirm-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal-card">
+      <h3 id="confirm-title">Confirmer la suppression ?</h3>
+      <p id="confirm-text">Cette action est irréversible.</p>
+      <div class="modal-actions">
+        <button id="confirm-cancel" class="btn">Annuler</button>
+        <button id="confirm-ok" class="btn danger">Supprimer</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

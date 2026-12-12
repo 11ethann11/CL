@@ -1,0 +1,34 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Clipstack",
+  "version": "0.1.0",
+  "identifier": "app.clipstack.gui",
+  "build": {
+    "frontendDist": "../frontend"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "security": {
+      "csp": null
+    },
+    "windows": [
+      {
+        "label": "main",
+        "title": "Clipstack — presse-papiers",
+        "width": 660,
+        "height": 620,
+        "center": true,
+        "resizable": true,
+        "fullscreen": false,
+        "maximized": false
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/icon.png"
+    ]
+  }
+}

@@ -10,8 +10,104 @@
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufWriter, Write};
+use std::path::PathBuf;
 
 use crate::util;
+
+// ----------------------------------------------------------------------
+// Cryptage des entrées "secret" au repos (AES-256-GCM)
+// ----------------------------------------------------------------------
+// Fichier : CE1\n + nonce[12] + ciphertext(tag inclus)
+// La clé (32 octets aléatoires) vit dans ~/.clipstack/.key (0600, Unix).
+
+const SECRET_MAGIC: &[u8] = b"CE1\n";
+
+fn secret_key_path() -> PathBuf {
+    util::data_dir().join(".key")
+}
+
+/// Charge la clé existante ou en génère une (32 octets, 0600 sur Unix).
+fn load_or_create_secret_key() -> io::Result<Vec<u8>> {
+    let path = secret_key_path();
+    if path.exists() {
+        let key = fs::read(&path)?;
+        if key.len() == 32 {
+            return Ok(key);
+        }
+        // Clé corrompue (trop mince) : on régénère.
+        let _ = fs::remove_file(&path);
+    }
+    let mut key = vec![0u8; 32];
+    use rand::RngCore;
+    rand::thread_rng().fill_bytes(&mut key);
+    util::ensure_dirs()?;
+    fs::write(&path, &key)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+    }
+    Ok(key)
+}
+
+/// Chiffre un contenu secrets : AES-256-GCM. Renvoie le payload binaire
+/// (CE1\n + nonce + ciphertext).
+fn encrypt_secret_payload(content: &str) -> io::Result<Vec<u8>> {
+    use aes_gcm::aead::{Aead, KeyInit};
+    use aes_gcm::{Aes256Gcm, Nonce};
+
+    let key = load_or_create_secret_key()?;
+    let cipher = Aes256Gcm::new_from_slice(&key)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+
+    let mut nonce_bytes = [0u8; 12];
+    use rand::RngCore;
+    rand::thread_rng().fill_bytes(&mut nonce_bytes);
+
+    let nonce = Nonce::from_slice(&nonce_bytes);
+    let mut out = SECRET_MAGIC.to_vec();
+    out.extend_from_slice(&nonce_bytes);
+    let ct = cipher
+        .encrypt(nonce, content.as_bytes())
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+    out.extend_from_slice(&ct);
+    Ok(out)
+}
+
+/// Charge la clé existante sans en créer une (échec si absente/corrompue).
+fn load_existing_secret_key() -> io::Result<Option<Vec<u8>>> {
+    let path = secret_key_path();
+    if !path.exists() {
+        return Ok(None);
+    }
+    let key = fs::read(&path)?;
+    if key.len() != 32 {
+        return Ok(None);
+    }
+    Ok(Some(key))
+}
+
+/// Déchiffre un payload. Renvoie `None` si le format ne correspond pas
+/// (fichier en clair) ou si le déchiffrement échoue.
+fn decrypt_secret_payload(bytes: &[u8]) -> Option<String> {
+    if !bytes.starts_with(SECRET_MAGIC) {
+        return None;
+    }
+    if bytes.len() < SECRET_MAGIC.len() + 12 + 16 {
+        return None;
+    }
+    use aes_gcm::aead::{Aead, KeyInit};
+    use aes_gcm::{Aes256Gcm, Nonce};
+
+    let mut key = load_existing_secret_key().ok()??;
+    let cipher = Aes256Gcm::new_from_slice(&key).ok()?;
+    let nonce_offset = SECRET_MAGIC.len();
+    let nonce = Nonce::from_slice(&bytes[nonce_offset..nonce_offset + 12]);
+    let ct = &bytes[nonce_offset + 12..];
+    let pt = cipher.decrypt(nonce, ct).ok()?;
+    key.fill(0);
+    String::from_utf8(pt).ok()
+}
 
 pub const SEP: char = '\u{1F}';
 
@@ -109,8 +205,13 @@ pub fn add_entry(kind: &str, content: &str) -> io::Result<String> {
     }
     entry.id = candidate;
 
-    // Contenu brut (binaire-insouciant, lu comme du texte au rendu).
-    fs::write(util::content_path(&entry.id), content)?;
+    // Contenu : secrets chiffrés au repos, autres entrées en clair.
+    let payload = if kind == "secret" {
+        encrypt_secret_payload(content)?
+    } else {
+        content.as_bytes().to_vec()
+    };
+    fs::write(util::content_path(&entry.id), payload)?;
 
     // Ligne dans history.log (nettoyage du fichier de contenu en échec)
     let mut f = OpenOptions::new()
@@ -182,9 +283,19 @@ pub fn find_index(entries: &[Entry], id_prefix: &str) -> Result<usize, String> {
     ))
 }
 
-/// Lit le contenu complet d'une entrée.
+/// Lit le contenu complet d'une entrée. Les secrets sont déchiffrés.
+/// Si un secret est illisible (clé absente, échec de déchiffrement),
+/// l'erreur est renvoyée (jamais le payload chiffré exposé en clair).
 pub fn get_content(id: &str) -> io::Result<String> {
     let bytes = fs::read(util::content_path(id))?;
+    if bytes.starts_with(SECRET_MAGIC) {
+        return decrypt_secret_payload(&bytes).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "secret illisible (clé absente ou invalide)",
+            )
+        });
+    }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 

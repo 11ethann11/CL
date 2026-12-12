@@ -11,7 +11,7 @@
 - **Historique local** — chaque copie est enregistrée (timestamp, type, contenu) dans `~/.clipstack/`.
 - **Auto-catégorisation** — URL, Code, JSON, Shell, Chemin, Secrets, Texte.
 - **Recherche floue** — sous-séquence avec bonus substring/préfixe et récence (déterministe).
-- **Masquage des secrets** — détection dès la première copie (tokens LLM, clés AWS/Google, GitHub PAT, Stripe, Slack, mots de passe/api_key/token) et affichage masqué (`sk-abc…7890`), jamais en clair. Copier un secret demande une confirmation explicite.
+- **Masquage des secrets** — détection dès la première copie (tokens LLM, clés AWS/Google, GitHub PAT, Stripe, Slack, mots de passe/api_key/token), affichage masqué (`sk-abc…7890`), jamais en clair. **Secrets chiffrés au repos** (AES-256-GCM, clé locale générée dans `~/.clipstack/.key`). Copier un secret demande une confirmation explicite.
 - **Pile de collage (paste stack)** — file FIFO : bouton **Coller le prochain** recopie dans l'ordre.
 - **Snippets** — réutilisation de textes fréquents (ajout / copie / suppression).
 - **Épinglage** — un clip épinglé ne sera jamais purgé.
@@ -78,7 +78,7 @@ gui-error.log        # log d'erreur au premier lancement (si échec)
 
 - [x] Thème clair/sombre (persisté via localStorage)
 - [x] Popup type ORTU — fenêtre compacte always-on-top + raccourci global Alt+V (masquable/affichable)
-- [ ] Cryptage AES-256-GCM des secrets au repos (`aes-gcm` crate)
+- [x] Cryptage AES-256-GCM des secrets au repos (`aes-gcm` crate) — clé locale `~/.clipstack/.key` (600, Unix)
 - [ ] FTS5 (`rusqlite`) pour passer au-delà de 10^4 entrées
 - [ ] Capture d'images/fichiers (`arboard`)
 - [ ] Capture multi-format (texte/couleurs/HTML)

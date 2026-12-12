@@ -8,6 +8,7 @@
 // A silent failure with no console is invisible for a first-build tool —
 // we prefer a flashing console window so the user can see the error.
 
+use tauri::Emitter;
 use clipstack::{classify, clipboard, snippets, search, stack as paste_stack, store, util};
 use serde::Serialize;
 use std::collections::BTreeMap;

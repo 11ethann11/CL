@@ -391,3 +391,31 @@ body.drag-over::after {
   padding-left: 20px;
 }
 .fatal-hints code { color: #c7d2fe; background: var(--panel-2); padding: 1px 6px; border-radius: 5px; }
+
+/* Capture toggle */
+.capture-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+.capture-toggle:hover { color: var(--text); border-color: var(--accent); }
+.capture-toggle .dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: #525b7d;
+  transition: all 0.15s;
+}
+.capture-toggle.on { color: var(--text); border-color: rgba(74, 222, 128, 0.5); }
+.capture-toggle.on .dot {
+  background: var(--ok);
+  box-shadow: 0 0 6px rgba(74, 222, 128, 0.8);
+}

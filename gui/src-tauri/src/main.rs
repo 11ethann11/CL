@@ -1,6 +1,6 @@
 //! Clipstack GUI — backend Tauri (Windows / Linux / macOS).
 //!
-//! Thin IPC commands over the shared `clipstack` core (same as the CLI).
+//! Thin IPC commands over the shared `clipstack` core.
 //! The frontend is plain HTML/JS (no build step). Secrets are masked
 //! both in list previews and in content — never shown in the GUI.
 
@@ -11,6 +11,10 @@
 use clipstack::{classify, clipboard, snippets, search, stack as paste_stack, store, util};
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Capture automatique du presse-papiers (thread dédié, désactivable via la GUI).
+static CAPTURE_ENABLED: AtomicBool = AtomicBool::new(true);
 
 #[derive(Serialize, Clone)]
 struct EntryDto {
@@ -58,7 +62,7 @@ fn list_entries(limit: Option<usize>, kind: Option<String>, pinned: Option<bool>
         .collect()
 }
 
-/// Recherche floue sur les entrées (mêmes règles que le CLI).
+/// Recherche floue sur les entrées (mêmes règles que le moteur partagé).
 #[tauri::command]
 fn search_entries(query: String, limit: Option<usize>) -> Vec<EntryDto> {
     let now = util::now_unix();
@@ -177,6 +181,49 @@ fn stats() -> StatsDto {
     }
 }
 
+/// Thread de capture : lit le presse-papiers toutes les 500ms, archive les
+/// copies (classifiées + masquées) et notifie la GUI via l'événement
+/// `clip_captured`.
+fn start_watcher(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let mut last: Option<String> = None;
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            if !CAPTURE_ENABLED.load(Ordering::SeqCst) {
+                continue;
+            }
+            let text = match clipboard::read_clipboard() {
+                Ok(Some(t)) => t,
+                _ => continue,
+            };
+            if text.trim().is_empty() || text.chars().count() < 2 {
+                continue;
+            }
+            if last.as_deref() == Some(text.as_str()) {
+                continue;
+            }
+            let kind = classify::classify(&text).as_str().to_string();
+            if store::add_entry(&kind, &text).is_ok() {
+                last = Some(text);
+                let _ = app.emit("clip_captured", ());
+            }
+        }
+    });
+}
+
+/// Capture automatique activée / désactivée depuis la GUI.
+#[tauri::command]
+fn set_capture(enabled: bool) -> bool {
+    CAPTURE_ENABLED.store(enabled, Ordering::SeqCst);
+    enabled
+}
+
+/// État courant de la capture automatique.
+#[tauri::command]
+fn capture_status() -> bool {
+    CAPTURE_ENABLED.load(Ordering::SeqCst)
+}
+
 #[derive(Serialize)]
 struct Diagnostics {
     version: String,
@@ -260,8 +307,14 @@ fn main() {
             copy_snippet,
             delete_snippet,
             save_clip,
-            diagnostics
+            diagnostics,
+            set_capture,
+            capture_status
         ])
+        .setup(|app| {
+            start_watcher(app.handle().clone());
+            Ok(())
+        })
         .run(tauri::generate_context!());
 
     if let Err(e) = result {

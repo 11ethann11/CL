@@ -1,0 +1,15 @@
+[package]
+name = "clipstack"
+version = "0.1.0"
+edition = "2021"
+description = "Clipstack — presse-papiers local et open source pour PC, façon ORTU (Tauri + Rust)"
+license = "MIT"
+
+[[bin]]
+name = "clipstack"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

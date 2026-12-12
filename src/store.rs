@@ -1,0 +1,289 @@
+//! Stockage local, sans dépendance :
+//! - `~/.clipstack/history.log` : une ligne par entrée (`id \u{1f} ts \u{1f} kind \u{1f} pinned \u{1f} preview`)
+//! - `~/.clipstack/contents/<id>.txt` : le contenu complet brut
+//! - `~/.clipstack/stack.queue` : la file des clips à coller
+//! - `~/.clipstack/snippets/<nom>.txt` : les snippets
+//!
+//! Ce format est volontairement simple et lisible (aucune JSON parsing),
+//! mais robuste aux octets arbitraires.
+
+use std::collections::HashSet;
+use std::fs::{self, OpenOptions};
+use std::io::{self, BufWriter, Write};
+
+use crate::util;
+
+pub const SEP: char = '\u{1F}';
+
+#[derive(Debug, Clone)]
+pub struct Entry {
+    pub id: String,
+    pub ts: i64,
+    pub kind: String,
+    pub pinned: bool,
+    pub preview: String,
+}
+
+impl Entry {
+    pub fn new(kind: &str, preview: &str, id: String, ts: i64) -> Entry {
+        Entry {
+            id,
+            ts,
+            kind: kind.to_string(),
+            pinned: false,
+            preview: preview.to_string(),
+        }
+    }
+
+    fn to_line(&self) -> String {
+        let preview = sanitize_field(&self.preview);
+        format!(
+            "{}{}{}{}{}{}{}{}{}",
+            self.id,
+            SEP,
+            self.ts,
+            SEP,
+            self.kind,
+            SEP,
+            if self.pinned { "1" } else { "0" },
+            SEP,
+            preview
+        )
+    }
+
+    fn from_line(line: &str) -> Option<Entry> {
+        let mut parts = line.splitn(5, SEP);
+        let id = parts.next()?.trim().to_string();
+        let ts: i64 = parts.next()?.trim().parse().ok()?;
+        let kind = parts.next()?.trim().to_string();
+        let pinned = parts.next()?.trim() == "1";
+        let preview = parts.next().unwrap_or("").to_string();
+        if id.is_empty() || kind.is_empty() {
+            return None;
+        }
+        Some(Entry { id, ts, kind, pinned, preview })
+    }
+}
+
+/// Nettoie une chaîne destinée à une ligne : aucun saut de ligne / séparateur.
+fn sanitize_field(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            '\n' | '\r' | '\t' => ' ',
+            c if c == SEP => ' ',
+            c => c,
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<&str>>()
+        .join(" ")
+}
+
+/// Lit et incrémente le compteur d'ids (unicité séquentielle).
+fn next_id() -> io::Result<String> {
+    let seq_path = util::data_dir().join("seq");
+    let mut seq: u64 = fs::read_to_string(&seq_path)
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0);
+    seq += 1;
+    fs::write(&seq_path, seq.to_string())?;
+    Ok(format!("e{:08}", seq))
+}
+
+/// Ajoute une entrée. Renvoie l'id de la nouvelle entrée.
+pub fn add_entry(kind: &str, content: &str) -> io::Result<String> {
+    util::ensure_dirs()?;
+
+    let preview = util::one_line_preview(content, 160);
+    let id = next_id()?;
+    let ts = util::now_unix();
+    let mut entry = Entry::new(kind, &preview, id, ts);
+
+    // Garantit une empreinte de fichier unique (filet de sécurité).
+    let mut candidate = entry.id.clone();
+    let mut suffix = 0u32;
+    while util::content_path(&candidate).exists() {
+        suffix += 1;
+        candidate = format!("{}{:02x}", entry.id, suffix);
+    }
+    entry.id = candidate;
+
+    // Contenu brut (binaire-insouciant, lu comme du texte au rendu).
+    fs::write(util::content_path(&entry.id), content)?;
+
+    // Ligne dans history.log (nettoyage du fichier de contenu en échec)
+    let mut f = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(util::history_path())?;
+    if let Err(e) = writeln!(f, "{}", entry.to_line()) {
+        let _ = fs::remove_file(util::content_path(&entry.id));
+        return Err(e);
+    }
+    f.sync_all()?;
+
+    Ok(entry.id)
+}
+
+/// Charge toutes les entrées, du plus récent au plus ancien.
+pub fn load_entries() -> io::Result<Vec<Entry>> {
+    let path = util::history_path();
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let text = fs::read_to_string(&path)?;
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = line.trim_end();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(e) = Entry::from_line(line) {
+            out.push(e);
+        }
+    }
+    out.sort_by(|a, b| b.ts.cmp(&a.ts));
+    Ok(out)
+}
+
+/// Réécrit complètement history.log (avec un fichier temporaire + rename).
+pub fn rewrite_entries(entries: &[Entry]) -> io::Result<()> {
+    let tmp = util::data_dir().join("history.log.tmp");
+    {
+        let mut f = BufWriter::new(fs::File::create(&tmp)?);
+        for e in entries {
+            writeln!(f, "{}", e.to_line())?;
+        }
+        f.flush()?;
+    }
+    fs::rename(&tmp, util::history_path())?;
+    Ok(())
+}
+
+/// Cherche une entrée par préfixe d'id. Renvoie None si introuvable.
+pub fn find_index(entries: &[Entry], id_prefix: &str) -> Result<usize, String> {
+    let mut matching: Vec<usize> = entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.id.starts_with(id_prefix))
+        .map(|(i, _)| i)
+        .collect();
+    if matching.is_empty() {
+        return Err(format!("entrée introuvable : « {} »", id_prefix));
+    }
+    if matching.len() == 1 {
+        return Ok(matching.remove(0));
+    }
+    Err(format!(
+        "ambigu : {} entrées correspondent à « {} », précise davantage",
+        matching.len(),
+        id_prefix
+    ))
+}
+
+/// Lit le contenu complet d'une entrée.
+pub fn get_content(id: &str) -> io::Result<String> {
+    let bytes = fs::read(util::content_path(id))?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Force l'état "épinglé" d'une entrée (et persiste).
+pub fn set_pin(id_prefix: &str, pinned: bool) -> io::Result<Entry> {
+    let mut entries = load_entries()?;
+    let idx = find_index(&entries, id_prefix)
+        .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))?;
+    entries[idx].pinned = pinned;
+    rewrite_entries(&entries)?;
+    Ok(entries[idx].clone())
+}
+
+/// Supprime une entrée (et son fichier de contenu).
+pub fn delete_entry(id_prefix: &str) -> io::Result<Entry> {
+    let mut entries = load_entries()?;
+    let idx = find_index(&entries, id_prefix)
+        .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))?;
+    let removed = entries.remove(idx);
+    rewrite_entries(&entries)?;
+    let _ = fs::remove_file(util::content_path(&removed.id));
+    Ok(removed)
+}
+
+/// Plan de nettoyage : renvoie les entrées qui seraient supprimées.
+/// - Les entrées épinglées ne sont jamais retirées pour l'age.
+/// - L'age max n'est appliqué qu'aux entrées non épinglées.
+/// - Le plafond de nombre retient les plus récentes, épinglées inclues.
+pub fn plan_cleanup(max_age_days: Option<i64>, max_count: usize, now: i64) -> Vec<Entry> {
+    let entries = load_entries().unwrap_or_default();
+    let mut removed = Vec::new();
+    let mut unpinned_kept = 0usize;
+    for e in entries {
+        if e.pinned {
+            // Épinglées : conservées quoi qu'il arrive (comme ORTU).
+            continue;
+        }
+        let age = (now - e.ts).max(0) / 86400;
+        if let Some(limit) = max_age_days {
+            if age > limit {
+                removed.push(e);
+                continue;
+            }
+        }
+        if max_count > 0 && unpinned_kept >= max_count {
+            removed.push(e);
+            continue;
+        }
+        unpinned_kept += 1;
+    }
+    removed
+}
+
+/// Retire les entrées correspondant au plan de nettoyage.
+/// Mode dry-run : ne fait rien au disque, renvoie (removed, true).
+pub fn apply_cleanup(max_age_days: Option<i64>, max_count: usize, dry_run: bool) -> io::Result<(Vec<Entry>, bool)> {
+    let removed = plan_cleanup(max_age_days, max_count, util::now_unix());
+    if dry_run {
+        return Ok((removed, true));
+    }
+    if removed.is_empty() {
+        return Ok((removed, false));
+    }
+    let ids: HashSet<String> = removed.iter().map(|e| e.id.clone()).collect();
+    let mut entries = load_entries()?;
+    entries.retain(|e| !ids.contains(&e.id));
+    rewrite_entries(&entries)?;
+    for e in &removed {
+        let _ = fs::remove_file(util::content_path(&e.id));
+    }
+    Ok((removed, false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn line_round_trip_preserves_fields() {
+        let e = Entry {
+            id: "abc123".to_string(),
+            ts: 1795000000,
+            kind: "url".to_string(),
+            pinned: true,
+            preview: "hello world".to_string(),
+        };
+        let line = e.to_line();
+        let back = Entry::from_line(&line).expect("parse");
+        assert_eq!(back.id, "abc123");
+        assert_eq!(back.ts, 1795000000);
+        assert_eq!(back.kind, "url");
+        assert!(back.pinned);
+        assert_eq!(back.preview, "hello world");
+    }
+
+    #[test]
+    fn sanitize_line_strips_sep_and_newlines() {
+        let dirty = "a\n\r b\t c\u{1F}d";
+        let s = sanitize_field(dirty);
+        assert_eq!(s, "a b c d");
+    }
+}

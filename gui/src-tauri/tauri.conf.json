@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "identifier": "app.clipstack.gui",
   "build": {
-    "frontendDist": "../frontend"
+    "frontendDist": "../../frontend"
   },
   "app": {
     "withGlobalTauri": true,

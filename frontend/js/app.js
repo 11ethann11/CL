@@ -379,11 +379,34 @@ async function initCapture() {
   }
 }
 
+function applyTheme(theme) {
+  const isLight = theme === "light";
+  document.body.dataset.theme = isLight ? "light" : "dark";
+  const icon = document.querySelector(".theme-toggle .theme-icon");
+  if (icon) icon.textContent = isLight ? "☀" : "☾";
+  const t = el("theme-toggle");
+  if (t) t.title = isLight ? "Thème : clair — cliquer pour basculer sur sombre" : "Thème : sombre — cliquer pour basculer sur clair";
+}
+
+function initTheme() {
+  const saved = (typeof localStorage !== "undefined" && localStorage.getItem("clipstack-theme")) || "dark";
+  applyTheme(saved);
+  const btn = el("theme-toggle");
+  if (!btn) return;
+  btn.addEventListener("click", () => {
+    const current = document.body.dataset.theme === "light" ? "light" : "dark";
+    const next = current === "light" ? "dark" : "light";
+    localStorage.setItem("clipstack-theme", next);
+    applyTheme(next);
+  });
+}
+
 async function init() {
   if (!window.__TAURI__) {
     fatal("Interface Tauri introuvable (window.__TAURI__ absent). L'app ne peut pas charger.");
     return;
   }
+  initTheme();
   bindEvents();
   loadDiagnostics();   // fire-and-forget, erreurs déjà loggées dans la page
   initCapture();       // sync de l'état de capture + toggle + événement live

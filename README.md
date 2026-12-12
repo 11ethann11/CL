@@ -75,11 +75,12 @@ gui-error.log        # log d'erreur au premier lancement (si échec)
 
 ## Roadmap
 
+- [x] Thème clair/sombre (persisté via localStorage)
 - [ ] Popup type ORTU (raccourci global)
 - [ ] Cryptage AES-256-GCM des secrets au repos (`aes-gcm` crate)
 - [ ] FTS5 (`rusqlite`) pour passer au-delà de 10^4 entrées
 - [ ] Capture d'images/fichiers (`arboard`)
-- [ ] Capture multi-format (texte/couleurs/HTML), thème personnalisable
+- [ ] Capture multi-format (texte/couleurs/HTML)
 
 ## Légalité et crédits
 

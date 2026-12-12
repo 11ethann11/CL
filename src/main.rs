@@ -291,7 +291,7 @@ fn cmd_list(args: &[String]) -> Result<i32, Box<dyn Error>> {
         .filter(|e| !pinned_only || e.pinned)
         .collect();
     if let Some(k) = &kind_filter {
-        filtered.retain(|e| &e.kind == k);
+        filtered.retain(|e| e.kind.as_str() == *k);
     }
     filtered.truncate(limit);
 
@@ -308,7 +308,7 @@ fn cmd_list(args: &[String]) -> Result<i32, Box<dyn Error>> {
         } else {
             e.preview.clone()
         };
-        println!(" {} {:<9} {}  {} {}  {}", pin, &e.id, ts, kind_icon(&e.kind), preview);
+        println!(" {} {:<9} {}  {} {}", pin, &e.id, ts, kind_icon(&e.kind), preview);
     }
     Ok(0)
 }

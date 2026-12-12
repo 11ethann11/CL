@@ -35,7 +35,17 @@ fn main() {
 /// Répartit la commande et renvoie un code de sortie (0 = OK).
 fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
     let Some(cmd) = args.first() else {
+        // Sans argument : on tente de lancer la GUI (l'exe principal pour
+        // les double-cliquants). Sinon, on affiche l'usage + le hint de build.
+        if try_launch_gui() {
+            return Ok(0);
+        }
         print_usage();
+        eprintln!();
+        eprintln!("La fenêtre GUI n'a pas été trouvée. Pour l'installer :");
+        eprintln!("  cd gui/src-tauri");
+        eprintln!("  cargo build --release");
+        eprintln!("Puis double-cliquez gui/src-tauri/target/release/clipstack-gui.exe");
         return Ok(0);
     };
     let rest = &args[1..];
@@ -74,6 +84,41 @@ fn run(args: &[String]) -> Result<i32, Box<dyn Error>> {
 }
 
 // ---------------------------------------------------------------- usage
+
+/// Tente de lancer l'application GUI `clipstack-gui` (même dossier que le CLI,
+/// ou le layout du dépôt `gui/src-tauri/target/release/`).
+/// Renvoie true si la GUI a pu être lancée.
+fn try_launch_gui() -> bool {
+    let gui_bin = if cfg!(windows) { "clipstack-gui.exe" } else { "clipstack-gui" };
+    let exe = match std::env::current_exe() {
+        Ok(e) => e,
+        Err(_) => return false,
+    };
+    let Some(dir) = exe.parent() else { return false };
+    let candidates = [
+        dir.join(gui_bin),
+        dir.join("..")
+            .join("..")
+            .join("gui")
+            .join("src-tauri")
+            .join("target")
+            .join("release")
+            .join(gui_bin),
+    ];
+    for cand in &candidates {
+        if !cand.exists() {
+            continue;
+        }
+        match std::process::Command::new(cand).spawn() {
+            Ok(_child) => {
+                println!("✓ Clipstack GUI lancée");
+                return true;
+            }
+            Err(_) => continue,
+        }
+    }
+    false
+}
 
 fn print_usage() {
     println!(r#"

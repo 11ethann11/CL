@@ -349,3 +349,45 @@ body.drag-over::after {
   font-size: 16px;
   pointer-events: none;
 }
+
+/* Diagnostics + fatal overlay */
+.diagnostics {
+  margin: 8px 16px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  font-size: 12px;
+}
+.diagnostics summary {
+  cursor: pointer;
+  padding: 8px 12px;
+  color: var(--muted);
+  user-select: none;
+}
+.diagnostics-body {
+  margin: 0;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.fatal {
+  position: fixed; inset: 0;
+  background: rgba(15, 18, 32, 0.97);
+  display: grid; place-items: center;
+  z-index: 400;
+  padding: 24px;
+}
+.fatal.hidden { display: none; }
+.fatal h2 { color: #ffb4b4; font-size: 20px; margin: 0 0 8px; }
+.fatal p { color: var(--text); font-size: 14px; margin: 0 0 14px; max-width: 560px; line-height: 1.5; }
+.fatal-hints {
+  color: var(--muted);
+  max-width: 560px;
+  line-height: 1.8;
+  padding-left: 20px;
+}
+.fatal-hints code { color: #c7d2fe; background: var(--panel-2); padding: 1px 6px; border-radius: 5px; }

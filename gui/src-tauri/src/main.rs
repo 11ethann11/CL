@@ -4,7 +4,9 @@
 //! The frontend is plain HTML/JS (no build step). Secrets are masked
 //! both in list previews and in content — never shown in the GUI.
 
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// NOTE: windows_subsystem = "windows" is deliberately NOT set.
+// A silent failure with no console is invisible for a first-build tool —
+// we prefer a flashing console window so the user can see the error.
 
 use clipstack::{classify, clipboard, snippets, search, stack as paste_stack, store, util};
 use serde::Serialize;
@@ -175,6 +177,30 @@ fn stats() -> StatsDto {
     }
 }
 
+#[derive(Serialize)]
+struct Diagnostics {
+    version: String,
+    data_dir: String,
+    entries: usize,
+    stack_len: usize,
+    snippets: usize,
+    clipboard_backend: String,
+}
+
+/// État du runtime (version, dossier de données, compteurs).
+#[tauri::command]
+fn diagnostics() -> Diagnostics {
+    let entries = store::load_entries().unwrap_or_default();
+    Diagnostics {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        data_dir: util::data_dir().to_string_lossy().into_owned(),
+        entries: entries.len(),
+        stack_len: paste_stack::stack_len().unwrap_or(0),
+        snippets: snippets::list_snippets().unwrap_or_default().len(),
+        clipboard_backend: clipboard::install_hint().to_string(),
+    }
+}
+
 /// Liste les snippets.
 #[tauri::command]
 fn list_snippets() -> Result<Vec<String>, String> {
@@ -216,7 +242,7 @@ fn save_clip(text: String) -> Result<String, String> {
 }
 
 fn main() {
-    tauri::Builder::default()
+    let result = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             list_entries,
             search_entries,
@@ -233,8 +259,19 @@ fn main() {
             add_snippet,
             copy_snippet,
             delete_snippet,
-            save_clip
+            save_clip,
+            diagnostics
         ])
-        .run(tauri::generate_context!())
-        .expect("error running Clipstack GUI");
+        .run(tauri::generate_context!());
+
+    if let Err(e) = result {
+        // Erreur visible : log fichier + stderr + code 1.
+        let log_path = util::data_dir().join("gui-error.log");
+        let msg = format!("Clipstack GUI — démarrage impossible : {}", e);
+        let _ = std::fs::create_dir_all(util::data_dir());
+        let _ = std::fs::write(&log_path, format!("{}\n\n(see data_dir: {})", msg, util::data_dir().to_string_lossy()));
+        eprintln!("{}", msg);
+        eprintln!("\nLe log détaillé : {}", log_path.to_string_lossy());
+        std::process::exit(1);
+    }
 }

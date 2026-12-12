@@ -182,19 +182,19 @@ fn stats() -> StatsDto {
     }
 }
 
-/// Raccourci global : Alt+V affiche/masque la fenêtre (popup type ORTU).
+/// Raccourci global : Win+V affiche/masque la fenêtre (popup type ORTU).
 #[cfg(desktop)]
 fn setup_global_shortcut(app: &mut tauri::App) -> tauri::Result<()> {
     use tauri::Manager;
     use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
     let handle = app.handle().clone();
-    let shortcut = Shortcut::new(Some(Modifiers::ALT), Code::KeyV);
+    let shortcut = Shortcut::new(Some(Modifiers::SUPER), Code::KeyV);
 
     app.handle().plugin(
         tauri_plugin_global_shortcut::Builder::new()
             .with_handler(move |app, shortcut, event| {
-                if shortcut.matches(Modifiers::ALT, Code::KeyV) && event.state == ShortcutState::Pressed {
+                if shortcut.matches(Modifiers::SUPER, Code::KeyV) && event.state == ShortcutState::Pressed {
                     if let Some(w) = app.get_webview_window("main") {
                         if w.is_visible().unwrap_or(true) {
                             let _ = w.hide();
@@ -209,7 +209,7 @@ fn setup_global_shortcut(app: &mut tauri::App) -> tauri::Result<()> {
     )?;
 
     if let Err(e) = handle.global_shortcut().register(shortcut) {
-        eprintln!("Clipstack : raccourci Alt+V non enregistré ({}) — l'app tourne quand même", e);
+        eprintln!("Clipstack : raccourci Win+V non enregistré ({}) — l'app tourne quand même", e);
     }
     Ok(())
 }

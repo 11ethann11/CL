@@ -35,6 +35,10 @@ pub fn content_path(id: &str) -> PathBuf {
     contents_dir().join(format!("{}.txt", id))
 }
 
+pub fn image_path(id: &str, ext: &str) -> PathBuf {
+    contents_dir().join(format!("{}.{}", id, ext))
+}
+
 pub fn stack_path() -> PathBuf {
     data_dir().join("stack.queue")
 }

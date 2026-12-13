@@ -7,7 +7,7 @@ const invoke = async (cmd, args = {}) => {
 };
 
 const el = (id) => document.getElementById(id);
-const state = { query: "", entries: [], stackIds: [], snippets: [], stats: null, selected: 0 };
+const state = { query: "", entries: [], stackIds: [], snippets: [], stats: null, selected: 0, imageThumbs: {} };
 
 function toast(msg) {
   const t = el("toast");
@@ -75,6 +75,10 @@ function renderStats() {
 function renderEntries() {
   const ul = el("entries");
   ul.innerHTML = "";
+  const visibleIds = new Set(state.entries.map((e) => e.id));
+  for (const k of Object.keys(state.imageThumbs)) {
+    if (!visibleIds.has(k)) delete state.imageThumbs[k];
+  }
   if (state.entries.length === 0) {
     ul.innerHTML = `<li class="stack-empty">Aucune entrée. Copiez du contenu — il apparaît automatiquement.</li>`;
     return;
@@ -83,14 +87,17 @@ function renderEntries() {
   if (state.selected < 0) state.selected = 0;
   state.entries.forEach((e, idx) => {
     const li = document.createElement("li");
-    li.className = "entry" + (e.pinned ? " pinned" : "") + (idx === state.selected ? " selected" : "");
+    li.className = "entry" + (e.pinned ? " pinned" : "") + (idx === state.selected ? " selected" : "") + (e.kind === "image" ? " entry-image" : "");
     li.dataset.id = e.id;
     li.dataset.index = idx;
     const kindClass = "kind-" + (e.kind || "text").toLowerCase();
+    const isImage = e.kind === "image";
     li.innerHTML = `
-      <span class="kind-badge ${kindClass}">${escapeHtml(e.kind || "text")}</span>
+      <span class="kind-badge ${kindClass}">${escapeHtml(isImage ? "image" : e.kind || "text")}</span>
       <div class="body">
-        <div class="preview" title="${escapeAttr(e.preview)}">${escapeHtml(e.preview)}</div>
+        ${isImage
+          ? `<div class="preview preview-image" title="${escapeAttr(e.preview)}"><img class="entry-thumb" alt="Image" loading="lazy" /></div>`
+          : `<div class="preview" title="${escapeAttr(e.preview)}">${escapeHtml(e.preview)}</div>`}
         <div class="meta">${escapeHtml(e.ts_human)}</div>
       </div>
       <div class="actions">
@@ -100,6 +107,24 @@ function renderEntries() {
         <button class="icon-btn danger" data-action="delete" title="Supprimer">${icon("icon-trash")}</button>
       </div>
     `;
+    if (isImage) {
+      const img = li.querySelector("img.entry-thumb");
+      const cached = state.imageThumbs[e.id];
+      if (cached !== undefined) {
+        if (cached) img.src = cached;
+        else img.style.display = "none";
+      } else {
+        invoke("get_image", { id: e.id }).then((r) => {
+          const uri = r && r.base64 ? `data:${r.mime_type};base64,${r.base64}` : null;
+          state.imageThumbs[e.id] = uri;
+          if (img && img.isConnected && uri) img.src = uri;
+          else if (img && img.isConnected) img.style.display = "none";
+        }).catch(() => {
+          state.imageThumbs[e.id] = null;
+          if (img && img.isConnected) img.style.display = "none";
+        });
+      }
+    }
     if (idx === state.selected) li.scrollIntoView({ block: "nearest" });
     ul.appendChild(li);
   });

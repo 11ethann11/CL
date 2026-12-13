@@ -136,6 +136,118 @@ pub fn write_clipboard(text: &str) -> Result<(), String> {
     }
 }
 
+fn output_bytes(cmd: &str, args: &[&str]) -> Result<Vec<u8>, String> {
+    let mut command = Command::new(cmd);
+    command.args(args);
+    no_console_child(&mut command);
+    let out = command
+        .output()
+        .map_err(|e| format!("commande « {} » impossible : {}", cmd, e))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("« {} » a échoué : {}", cmd, err.trim()));
+    }
+    Ok(out.stdout)
+}
+
+fn write_stdin_bytes(cmd: &str, args: &[&str], input: &[u8]) -> Result<(), String> {
+    let mut command = Command::new(cmd);
+    command
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    no_console_child(&mut command);
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("commande « {} » impossible : {}", cmd, e))?;
+    let mut stdin = child.stdin.take().ok_or_else(|| "stdin introuvable".to_string())?;
+    let input = input.to_vec();
+    let handle = std::thread::spawn(move || stdin.write_all(&input));
+    let out = child.wait_with_output().map_err(|e| {
+        format!("attente « {} » impossible : {}", cmd, e)
+    })?;
+    let _ = handle.join();
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("« {} » a échoué : {}", cmd, err.trim()));
+    }
+    Ok(())
+}
+
+/// Lit l'image actuelle du presse-papiers (encodée en PNG, ou l'entrée binaire
+/// selon la plateforme). Renvoie `None` si le presse-papiers ne contient pas
+/// d'image. Erreur uniquement si la commande externe échoue.
+pub fn read_image() -> Result<Option<Vec<u8>>, String> {
+    match backend() {
+        Backend::Windows => {
+            let tmp = std::env::temp_dir().join("clipstack_clipboard.png");
+            let _ = std::fs::remove_file(&tmp);
+            let out = output(
+                "powershell",
+                &[
+                    "-NoProfile",
+                    "-Command",
+                    "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \
+                     $img = Get-Clipboard -Format Image -ErrorAction SilentlyContinue; \
+                     if ($img) { $img.Save([IO.Path]::GetTempPath() + 'clipstack_clipboard.png', [System.Drawing.Imaging.ImageFormat]::Png) }",
+                ],
+            );
+            // En échec de la commande PowerShell (0 image), on ignore.
+            let _ = out;
+            match std::fs::read(&tmp) {
+                Ok(bytes) if bytes.len() >= 16 => Ok(Some(bytes)),
+                _ => Ok(None),
+            }
+        }
+        Backend::MacOS => {
+            let bytes = output_bytes("pbpaste", &["-Prefer", "png"])?;
+            Ok(if bytes.is_empty() { None } else { Some(bytes) })
+        }
+        Backend::Wayland => {
+            let bytes = output_bytes("wl-paste", &["--type", "image/png", "--no-newline"])?;
+            Ok(if bytes.is_empty() { None } else { Some(bytes) })
+        }
+        Backend::X11 => {
+            let bytes = output_bytes("xclip", &["-selection", "clipboard", "-target", "image/png", "-o"])?;
+            Ok(if bytes.is_empty() { None } else { Some(bytes) })
+        }
+        Backend::Unsupported => Err(
+            "plateforme non supportée pour l'accès au presse-papiers".to_string(),
+        ),
+    }
+}
+
+/// Écrit une image (PNG) dans le presse-papiers système.
+pub fn write_image(bytes: &[u8]) -> Result<(), String> {
+    match backend() {
+        Backend::Windows => {
+            let tmp = std::env::temp_dir().join("clipstack_write.png");
+            std::fs::write(&tmp, bytes)
+                .map_err(|e| format!("écriture temporaire impossible : {}", e))?;
+            let res = output(
+                "powershell",
+                &[
+                    "-NoProfile",
+                    "-Command",
+                    "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \
+                     $img = [System.Drawing.Image]::FromFile([IO.Path]::GetTempPath() + 'clipstack_write.png'); \
+                     Set-Clipboard -Format Image -Value $img",
+                ],
+            );
+            let _ = std::fs::remove_file(&tmp);
+            res?;
+            Ok(())
+        }
+        Backend::MacOS => write_stdin_bytes("pbcopy", &[], bytes),
+        Backend::Wayland => write_stdin_bytes("wl-copy", &["--type", "image/png"], bytes),
+        Backend::X11 => write_stdin_bytes("xclip", &["-selection", "clipboard", "-target", "image/png", "-i"], bytes),
+        Backend::Unsupported => Err(
+            "plateforme non supportée pour l'accès au presse-papiers".to_string(),
+        ),
+    }
+}
+
 /// Message d'aide pour installer la dépendance système.
 pub fn install_hint() -> &'static str {
     match backend() {

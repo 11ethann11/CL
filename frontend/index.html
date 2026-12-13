@@ -7,11 +7,19 @@
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
+  <!-- Barre de titre personnalisée (glissable + boutons de fenêtre) -->
+  <div class="titlebar" data-tauri-drag-region="deep">
+    <div class="titlebar-brand">
       <span class="brand-mark">▤</span>
-      <span class="brand-name">ClipBoardRS</span>
+      <span class="titlebar-title">ClipBoardRS</span>
     </div>
+    <div class="titlebar-actions">
+      <button id="win-minimize" class="win-btn" type="button" title="Réduire">—</button>
+      <button id="win-close" class="win-btn win-btn-close" type="button" title="Fermer">✕</button>
+    </div>
+  </div>
+
+  <header class="topbar">
     <div class="search-wrap">
       <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/>
@@ -26,9 +34,16 @@
       <button id="btn-settings" class="gear-btn" type="button" title="Paramètres">⚙</button>
       <div id="settings-panel" class="settings-panel" role="dialog" aria-label="Paramètres">
         <div class="settings-head">
-          <span class="settings-title">Paramètres</span>
+          <div class="settings-head-main">
+            <span class="settings-icon">⚙</span>
+            <div class="settings-head-text">
+              <span class="settings-title">Paramètres</span>
+              <span class="settings-sub">Apparence, pile, démarrage</span>
+            </div>
+          </div>
           <button id="settings-close" class="icon-btn-mini" type="button" title="Fermer">✕</button>
         </div>
+
         <div class="settings-section">
           <div class="settings-label">Apparence</div>
           <div class="seg" role="radiogroup" aria-label="Thème">
@@ -36,6 +51,27 @@
             <button type="button" class="seg-btn" data-theme="light" title="Thème clair">☀ Clair</button>
           </div>
         </div>
+
+        <div class="settings-section">
+          <div class="settings-label">Pile de collage</div>
+          <button id="btn-open-stack" class="btn-stack-open" type="button" title="Ouvrir la pile de collage">
+            <span class="btn-stack-icon">⧑</span>
+            <span class="btn-stack-label">Ouvrir la pile de collage</span>
+            <span id="stack-badge" class="pill">0</span>
+          </button>
+        </div>
+
+        <div class="settings-section">
+          <div class="settings-label">Démarrage</div>
+          <label class="switch-row" title="Lancer ClipBoardRS au démarrage du PC">
+            <span class="switch-text">Au démarrage du PC</span>
+            <span class="switch">
+              <input id="autostart-toggle" type="checkbox" />
+              <span class="switch-slider"></span>
+            </span>
+          </label>
+        </div>
+
         <div class="settings-section">
           <div class="settings-label">Statistiques</div>
           <div id="settings-stats" class="settings-stats" aria-live="polite"></div>
@@ -46,17 +82,6 @@
 
   <main>
     <ul id="entries" class="entries" aria-live="polite"></ul>
-
-    <section class="stack">
-      <div class="stack-head">
-        <div class="stack-title">Pile de collage <span id="stack-count" class="pill">0</span></div>
-        <div class="stack-actions">
-          <button id="btn-stack-next" class="btn btn-primary" title="Colle le prochain clip de la file">Coller le prochain</button>
-          <button id="btn-stack-clear" class="btn btn-ghost" title="Vide la file">Vider</button>
-        </div>
-      </div>
-      <ul id="stack-items" class="stack-items"></ul>
-    </section>
 
     <section class="snippets">
       <div class="snippets-head">
@@ -70,6 +95,21 @@
       <ul id="snippets-list" class="snippets-list"></ul>
     </section>
   </main>
+
+  <!-- Vue « Pile de collage » — s'ouvre depuis les Paramètres -->
+  <div id="stack-view" class="stack-view" role="dialog" aria-modal="true" aria-label="Pile de collage">
+    <div class="stack-view-card">
+      <div class="stack-view-head">
+        <div class="stack-view-title">Pile de collage <span id="stack-count" class="pill">0</span></div>
+        <button id="stack-close" class="icon-btn-mini" type="button" title="Fermer">✕</button>
+      </div>
+      <ul id="stack-items" class="stack-items"></ul>
+      <div class="stack-view-actions">
+        <button id="btn-stack-next" class="btn btn-primary" title="Colle le prochain clip de la file">Coller le prochain</button>
+        <button id="btn-stack-clear" class="btn btn-ghost" title="Vide la file">Vider</button>
+      </div>
+    </div>
+  </div>
 
   <details id="diagnostics" class="diagnostics">
     <summary>Diagnostics</summary>

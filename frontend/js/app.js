@@ -63,7 +63,7 @@ function renderStats() {
     <span class="stat"><b>${s.total}</b> entrées</span>
     <span class="stat"><b>${s.pinned}</b> épinglées</span>
     <span class="stat"><b>${s.secrets}</b> secrets</span>
-    ${s.by_kind.map(([k, n]) => `<span class="stat">${k} <b>${n}</b></span>`).join("")}
+    ${s.by_kind.map(([k, n]) => `<span class="stat">${escapeHtml(k)} <b>${n}</b></span>`).join("")}
   `;
 }
 
@@ -98,8 +98,12 @@ function renderEntries() {
 
 function renderStack() {
   const ul = el("stack-items");
+  if (!ul) return;
   const n = state.stackIds.length;
-  el("stack-count").textContent = n;
+  const badge = el("stack-badge");
+  const count = el("stack-count");
+  if (badge) badge.textContent = n;
+  if (count) count.textContent = n;
   if (n === 0) {
     ul.innerHTML = `<li class="stack-empty">File vide — ajoutez du clip avec ⇄</li>`;
     return;
@@ -107,10 +111,14 @@ function renderStack() {
   ul.innerHTML = "";
   state.stackIds.forEach((id, i) => {
     const e = state.entries.find((x) => x.id === id);
+    const preview = e ? e.preview : id;
     const li = document.createElement("li");
-    li.textContent = `${i + 1}. ${e ? e.preview.slice(0, 32) : id}`;
+    li.innerHTML = `
+      <span class="item-num">${i + 1}</span>
+      <span class="item-text" title="${escapeAttr(preview)}">${escapeHtml(preview.slice(0, 60))}</span>
+      ${i === 0 ? '<span class="item-tag">Prochain</span>' : ""}
+    `;
     li.title = i === 0 ? "Prochain → colle" : "";
-    if (i === 0) li.style.borderColor = "var(--accent)";
     ul.appendChild(li);
   });
 }
@@ -251,7 +259,6 @@ function bindEvents() {
     if (!li) return;
     const id = li.dataset.id;
     if (!btn) {
-      // click on the body: copy
       await copyEntry(id);
       return;
     }
@@ -373,12 +380,12 @@ async function initCapture() {
       toast("Échec : " + err);
     }
   });
-  // Rafraîchissement immédiat à chaque copie capturée.
   if (window.__TAURI__ && window.__TAURI__.event && window.__TAURI__.event.listen) {
     window.__TAURI__.event.listen("clip_captured", () => refresh()).catch(() => {});
   }
 }
 
+/* ===== Thème (persisté via localStorage) ===== */
 function applyTheme(theme) {
   const isLight = theme === "light";
   document.body.dataset.theme = isLight ? "light" : "dark";
@@ -399,29 +406,95 @@ function initTheme() {
   });
 }
 
+/* ===== Barre de titre (boutons de fenêtre) ===== */
+function initTitlebar() {
+  const win = window.__TAURI__ && window.__TAURI__.window && window.__TAURI__.window.getCurrentWindow
+    ? window.__TAURI__.window.getCurrentWindow()
+    : null;
+  const min = el("win-minimize");
+  const close = el("win-close");
+  if (win) {
+    if (min) min.addEventListener("click", () => { win.minimize().catch(() => {}); });
+    if (close) close.addEventListener("click", () => { win.close().catch(() => {}); });
+  }
+  // Barre de titre non interactive hors Tauri (vitrine) : rien à faire
+}
+
+/* ===== Démarrage automatique au démarrage du PC ===== */
+async function initAutostart() {
+  const sw = el("autostart-toggle");
+  if (!sw) return;
+  try {
+    const on = await invoke("plugin:autostart|is_enabled");
+    sw.checked = !!on;
+  } catch (_) {
+    // Plugin absent ou non disponible → laisse le switch sans changement
+  }
+  sw.addEventListener("change", async () => {
+    const enable = sw.checked;
+    try {
+      await invoke(enable ? "plugin:autostart|enable" : "plugin:autostart|disable");
+      toast(enable ? "Démarrage automatique activé ✓" : "Démarrage automatique désactivé");
+    } catch (err) {
+      sw.checked = !enable; // rétablit l'état précédent
+      toast("Échec : " + err);
+    }
+  });
+}
+
+/* ===== Pile de collage (vue ouverte depuis les Paramètres) ===== */
+function setStackViewOpen(open) {
+  const view = el("stack-view");
+  if (!view) return;
+  view.classList.toggle("open", open);
+}
+
+function initStack() {
+  const openBtn = el("btn-open-stack");
+  const closeBtn = el("stack-close");
+  const view = el("stack-view");
+  if (!openBtn || !view) return;
+  openBtn.addEventListener("click", () => {
+    setSettingsOpen(false);
+    setStackViewOpen(true);
+  });
+  if (closeBtn) closeBtn.addEventListener("click", () => setStackViewOpen(false));
+  view.addEventListener("click", (e) => {
+    if (e.target === view) setStackViewOpen(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") setStackViewOpen(false);
+  });
+}
+
+/* ===== Paramètres (⚙) ===== */
+function setSettingsOpen(open) {
+  const gear = el("btn-settings");
+  const panel = el("settings-panel");
+  if (!gear || !panel) return;
+  panel.classList.toggle("open", open);
+  gear.classList.toggle("active", open);
+}
+
 function initSettings() {
   const gear = el("btn-settings");
   const panel = el("settings-panel");
   const closeBtn = el("settings-close");
   if (!gear || !panel) return;
-  const setOpen = (open) => {
-    panel.classList.toggle("open", open);
-    gear.classList.toggle("active", open);
-  };
   gear.addEventListener("click", (e) => {
     e.stopPropagation();
-    setOpen(!panel.classList.contains("open"));
+    setSettingsOpen(!panel.classList.contains("open"));
   });
   if (closeBtn) {
     closeBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      setOpen(false);
+      setSettingsOpen(false);
     });
   }
   panel.addEventListener("click", (e) => e.stopPropagation());
-  document.addEventListener("click", () => setOpen(false));
+  document.addEventListener("click", () => setSettingsOpen(false));
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") setOpen(false);
+    if (e.key === "Escape") setSettingsOpen(false);
   });
 }
 
@@ -431,16 +504,18 @@ async function init() {
     return;
   }
   initTheme();
+  initTitlebar();
+  initAutostart();
+  initStack();
   initSettings();
   bindEvents();
-  loadDiagnostics();   // fire-and-forget, erreurs déjà loggées dans la page
-  initCapture();       // sync de l'état de capture + toggle + événement live
-  refresh();           // mêmes erreurs → toast (pas de fatal overlay)
+  loadDiagnostics();
+  initCapture();
+  refresh();
   renderSnippets();
-  setInterval(refresh, 4000);  // fallback lent, le live passe par clip_captured
+  setInterval(refresh, 4000);
 }
 
 init().catch((err) => {
-  // Vitrine visible : l'erreur n'est plus silencieuse.
   fatal("Erreur fatale : " + (err && err.message ? err.message : err));
 });

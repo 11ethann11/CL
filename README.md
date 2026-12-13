@@ -36,7 +36,7 @@ cargo build --release
 
 Double-cliquez sur l'exe pour lancer la fenêtre.
 
-**Si la fenêtre ne s'ouvre pas :** lancez l'exe directement — la GUI ne garde volontairement plus de fenêtre console (`windows_subsystem = "windows"`) ; les erreurs de démarrage sont tout de même écrites dans `~/.clipstack/gui-error.log` et affichées dans la fenêtre overlay.
+**Si la fenêtre ne s'ouvre pas :** lancez l'exe directement — la GUI ne garde volontairement plus de fenêtre console (`windows_subsystem = "windows"`) ; les enfants spawn (PowerShell/clip.exe) sont lancés avec `CREATE_NO_WINDOW` pour ne pas re-créer une console à chaque appel ; les erreurs de démarrage sont tout de même écrites dans `~/.clipstack/gui-error.log` et affichées dans la fenêtre overlay.
 
 ## Utilisation
 

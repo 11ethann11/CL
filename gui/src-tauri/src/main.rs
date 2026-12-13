@@ -202,7 +202,7 @@ fn show_near_cursor(w: &tauri::WebviewWindow) {
                 .unwrap_or((470, 580));
 
             // Zone de travail (pas tout l'écran : garde à l'écart des docks/barre des tâches).
-            let area = monitor.work_area;
+            let area = monitor.work_area();
             let min_x = area.position.x;
             let min_y = area.position.y;
             let max_x = (min_x + area.size.width as i32 - win_w).max(min_x);
@@ -215,8 +215,8 @@ fn show_near_cursor(w: &tauri::WebviewWindow) {
             y = y.clamp(min_y, max_y);
 
             let _ = w.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
-                x: x as f64,
-                y: y as f64,
+                x,
+                y,
             }));
         }
     }

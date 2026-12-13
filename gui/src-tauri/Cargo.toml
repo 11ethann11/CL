@@ -2,7 +2,7 @@
 name = "clipstack-gui"
 version = "0.1.0"
 edition = "2021"
-description = "Clipstack — application de bureau (Tauri) : presse-papiers local pour PC, façon ORTU"
+description = "ClipBoardRS — application de bureau (Tauri) : presse-papiers local pour PC, façon ORTU"
 license = "MIT"
 
 [[bin]]

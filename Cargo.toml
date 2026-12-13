@@ -2,7 +2,7 @@
 name = "clipstack"
 version = "0.1.0"
 edition = "2021"
-description = "Clipstack — presse-papiers local et open source pour PC, façon ORTU (Tauri + Rust)"
+description = "ClipBoardRS — presse-papiers local et open source pour PC, façon ORTU (Tauri + Rust)"
 license = "MIT"
 
 # Cœur partagé (historique, classification, recherche, pile de collage,

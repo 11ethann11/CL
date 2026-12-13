@@ -1,4 +1,4 @@
-# Clipstack
+# ClipBoardRS
 
 **Application de bureau GUI** — presse-papiers local, open source, pour PC — inspirée d'[ORTU](https://ortu.abhijithpsubash.com). Rust + [Tauri](https://tauri.app) (webview natif, sans framework JS).
 
@@ -7,6 +7,7 @@
 ## Fonctionnalités
 
 - **Capture automatique** du presse-papiers (thread dédié, 500 ms, désactivable via le bouton **Auto** dans la fenêtre).
+- **Paramètres (⚙)** — panneau latéral sous la topbar : thème clair/sombre + statistiques (déplacées depuis l'affichage principal pour laisser plus de place).
 - **Popup type ORTU** — fenêtre compacte toujours au premier plan, masquée du taskbar ; **Win+V** affiche/masque la fenêtre.
 - **Historique local** — chaque copie est enregistrée (timestamp, type, contenu) dans `~/.clipstack/`.
 - **Auto-catégorisation** — URL, Code, JSON, Shell, Chemin, Secrets, Texte.
@@ -15,7 +16,7 @@
 - **Pile de collage (paste stack)** — file FIFO : bouton **Coller le prochain** recopie dans l'ordre.
 - **Snippets** — réutilisation de textes fréquents (ajout / copie / suppression).
 - **Épinglage** — un clip épinglé ne sera jamais purgé.
-- **Statistiques** — compteurs par type dans la barre de stats.
+- **Statistiques** — compteurs par type, affichés dans le panneau **Paramètres** (⚙).
 - **Portable** — macOS, Windows, Linux (`pbpaste`/`pbcopy`, `wl-paste`/`xclip`, `powershell` + `clip`).
 - **Local-only** — aucune télémétrie, aucune donnée ne sort de votre machine.
 
@@ -26,7 +27,7 @@ Prérequis : toolchain Rust (≥ 1.70). Windows : **WebView2 Runtime** (inclus p
 ```bash
 cd gui/src-tauri
 cargo build --release
-# Le binaire : gui/src-tauri/target/release/clipstack-gui
+# Le binaire : gui/src-tauri/target/release/clipstack-gui (produit **ClipBoardRS**)
 # (ou : cargo tauri build  → installeur .exe / .dmg / .AppImage)
 ```
 
@@ -40,6 +41,7 @@ Double-cliquez sur l'exe pour lancer la fenêtre.
 | --- | --- |
 | Barre de recherche | Filtrage en direct (flou sur le contenu) |
 | Bouton **Auto** | Capture automatique ON/OFF |
+| Bouton **⚙** | Ouvre le panneau Paramètres (thème, statistiques) |
 | **Copier** (📋) | Recopie un clip dans le presse-papiers système |
 | **Épingler** (☆/★) | Épingle un clip (jamais purgé) |
 | **⇄** | Ajoute le clip à la pile de collage |
@@ -85,7 +87,7 @@ gui-error.log        # log d'erreur au premier lancement (si échec)
 
 ## Légalité et crédits
 
-Clipstack est inspiré d'**ORTU** (MIT, par [Abhijith P Subash](https://github.com/abhijith-p-subash/ortu)) mais le code est original et indépendant.
+ClipBoardRS est inspiré d'**ORTU** (MIT, par [Abhijith P Subash](https://github.com/abhijith-p-subash/ortu)) mais le code est original et indépendant.
 
 ## Licence
 

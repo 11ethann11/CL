@@ -1,4 +1,4 @@
-//! Clipstack GUI — backend Tauri (Windows / Linux / macOS).
+//! ClipBoardRS GUI — backend Tauri (Windows / Linux / macOS).
 //!
 //! Thin IPC commands over the shared `clipstack` core.
 //! The frontend is plain HTML/JS (no build step). Secrets are masked
@@ -209,7 +209,7 @@ fn setup_global_shortcut(app: &mut tauri::App) -> tauri::Result<()> {
     )?;
 
     if let Err(e) = handle.global_shortcut().register(shortcut) {
-        eprintln!("Clipstack : raccourci Win+V non enregistré ({}) — l'app tourne quand même", e);
+        eprintln!("ClipBoardRS : raccourci Win+V non enregistré ({}) — l'app tourne quand même", e);
     }
     Ok(())
 }
@@ -359,7 +359,7 @@ fn main() {
     if let Err(e) = result {
         // Erreur visible : log fichier + stderr + code 1.
         let log_path = util::data_dir().join("gui-error.log");
-        let msg = format!("Clipstack GUI — démarrage impossible : {}", e);
+        let msg = format!("ClipBoardRS GUI — démarrage impossible : {}", e);
         let _ = std::fs::create_dir_all(util::data_dir());
         let _ = std::fs::write(&log_path, format!("{}\n\n(see data_dir: {})", msg, util::data_dir().to_string_lossy()));
         eprintln!("{}", msg);

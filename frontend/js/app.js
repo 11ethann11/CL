@@ -1,4 +1,4 @@
-/* Clipstack GUI — frontend logic. Tauri invoke bridge from `window.__TAURI__`. */
+/* ClipBoardRS GUI — frontend logic. Tauri invoke bridge from `window.__TAURI__`. */
 
 const invoke = async (cmd, args = {}) => {
   const t = window.__TAURI__;
@@ -59,7 +59,7 @@ async function refresh() {
 function renderStats() {
   const s = state.stats;
   if (!s) return;
-  el("stats-bar").innerHTML = `
+  el("settings-stats").innerHTML = `
     <span class="stat"><b>${s.total}</b> entrées</span>
     <span class="stat"><b>${s.pinned}</b> épinglées</span>
     <span class="stat"><b>${s.secrets}</b> secrets</span>
@@ -382,22 +382,46 @@ async function initCapture() {
 function applyTheme(theme) {
   const isLight = theme === "light";
   document.body.dataset.theme = isLight ? "light" : "dark";
-  const icon = document.querySelector(".theme-toggle .theme-icon");
-  if (icon) icon.textContent = isLight ? "☀" : "☾";
-  const t = el("theme-toggle");
-  if (t) t.title = isLight ? "Thème : clair — cliquer pour basculer sur sombre" : "Thème : sombre — cliquer pour basculer sur clair";
+  document.querySelectorAll(".seg-btn").forEach((b) => {
+    b.classList.toggle("active", (b.dataset.theme === "light") === isLight);
+  });
 }
 
 function initTheme() {
   const saved = (typeof localStorage !== "undefined" && localStorage.getItem("clipstack-theme")) || "dark";
   applyTheme(saved);
-  const btn = el("theme-toggle");
-  if (!btn) return;
-  btn.addEventListener("click", () => {
-    const current = document.body.dataset.theme === "light" ? "light" : "dark";
-    const next = current === "light" ? "dark" : "light";
-    localStorage.setItem("clipstack-theme", next);
-    applyTheme(next);
+  document.querySelectorAll(".seg-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      const next = b.dataset.theme;
+      localStorage.setItem("clipstack-theme", next);
+      applyTheme(next);
+    });
+  });
+}
+
+function initSettings() {
+  const gear = el("btn-settings");
+  const panel = el("settings-panel");
+  const closeBtn = el("settings-close");
+  if (!gear || !panel) return;
+  const setOpen = (open) => {
+    panel.classList.toggle("open", open);
+    gear.classList.toggle("active", open);
+  };
+  gear.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setOpen(!panel.classList.contains("open"));
+  });
+  if (closeBtn) {
+    closeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setOpen(false);
+    });
+  }
+  panel.addEventListener("click", (e) => e.stopPropagation());
+  document.addEventListener("click", () => setOpen(false));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") setOpen(false);
   });
 }
 
@@ -407,6 +431,7 @@ async function init() {
     return;
   }
   initTheme();
+  initSettings();
   bindEvents();
   loadDiagnostics();   // fire-and-forget, erreurs déjà loggées dans la page
   initCapture();       // sync de l'état de capture + toggle + événement live

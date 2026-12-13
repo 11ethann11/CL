@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Clipstack",
+  "productName": "ClipBoardRS",
   "version": "0.1.0",
   "identifier": "app.clipstack.gui",
   "build": {
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Clipstack",
+        "title": "ClipBoardRS",
         "width": 470,
         "height": 580,
         "center": true,

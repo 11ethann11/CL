@@ -1,4 +1,4 @@
-//! Clipstack — presse-papiers local et open source pour PC, façon ORTU.
+//! ClipBoardRS — presse-papiers local et open source pour PC, façon ORTU.
 //!
 //! Cette crate expose la logique cœur (historique, classification, recherche,
 //! pile de collage, snippets, masquage des secrets, accès au presse-papiers),

@@ -11,12 +11,14 @@
 - **Autostart** — ClipBoardRS peut se lancer automatiquement avec Windows (/macOS/Linux) : toggle **« Au démarrage du PC »** dans les Paramètres (plugin `tauri-plugin-autostart`).
 - **Fenêtre personnalisée** — barre de titre propre (glissable, boutons Réduire/Fermer, pas de cadre natif) — entièrement stylable via `frontend/css/style.css`.
 - **Boutons Auto + ⚙** collés en haut à droite — plus de place dessous.
+- **Cache hors fenêtre** — cliquer à l'extérieur de la fenêtre → elle se cache (pas de sortie ; tray gère).
 - **Popup type ORTU** — fenêtre compacte toujours au premier plan, masquée du taskbar ; **Win+V** affiche/masque la fenêtre — la fenêtre apparaît **au plus près du point où le texte est saisi** (recentrée sur le curseur, bornée à la zone de travail du moniteur) ; icône dans la barre des tâches (tray) : clic = afficher/masquer, menu = affichage / quitter ; fermer ou réduire la fenêtre ne l'**arrête pas** — elle se masque simplement et reste dans le tray.
 - **Historique local** — chaque copie est enregistrée (timestamp, type, contenu) dans `~/.clipstack/`.
 - **Auto-catégorisation** — URL, Code, JSON, Shell, Chemin, Secrets, Texte.
 - **Recherche floue** — phrase exacte > sous-chaîne > sous-séquence, recherche multi-mots (tous les mots doivent matcher), bonus aux frontières de mots et à la récence ; épinglés prioritaires, navigation ↑/↓ + Entrée.
 - **Masquage des secrets** — détection dès la première copie (tokens LLM, clés AWS/Google, GitHub PAT, Stripe, Slack, mots de passe/api_key/token), affichage masqué (`sk-abc…7890`), jamais en clair. **Secrets chiffrés au repos** (AES-256-GCM, clé locale générée dans `~/.clipstack/.key`). Copier un secret demande une confirmation explicite.
 - **Pile de collage (paste stack)** — file FIFO : bouton **Coller le prochain** recopie **et colle directement** dans la fenêtre de saisie, la fenêtre se masque.
+- **Images** — capture des images copiées (PNG in `contents/<id>.png`) avec thumbnail dans la liste, copier/coller (y compris direct dans la fenêtre de saisie) identique au texte.
 - **Paste direct** — cliquer sur un clip (ou la 1ʳᵉ ligne sélectionnée) copie **et colle** son contenu dans l'endroit où vous saisiez du texte (fenêtre cachée, Ctrl+V envoyé sur Windows).
 - **Search** — recherche multi-mots : sous-chaîne en priorité, bonus aux frontières de mots, épinglés prioritaires, navigation au clavier (↑/↓ + Entrée).
 - **Snippets** — réutilisation de textes fréquents (ajout / copie / suppression).

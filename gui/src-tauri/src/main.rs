@@ -34,6 +34,11 @@ static CAPTURE_ENABLED: AtomicBool = AtomicBool::new(true);
 #[cfg(windows)]
 static PREVIOUS_WINDOW: Mutex<isize> = Mutex::new(0);
 
+/// Contenus écrits par l'app elle-même — évitent que la capture ne
+/// ré-archive immédiatement le même contenu (doublon).
+static WRITTEN_TEXT: Mutex<Option<String>> = Mutex::new(None);
+static WRITTEN_IMAGE: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+
 #[derive(Serialize, Clone)]
 struct EntryDto {
     id: String,
@@ -62,6 +67,43 @@ impl From<&store::Entry> for EntryDto {
 
 fn to_err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
+}
+
+/// Encoder base64 sans dépendance (alphabet standard, padding inclus).
+fn base64_encode(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    let mut chunk = bytes.chunks(3);
+    for c in &mut chunk {
+        let mut n = 0u32;
+        let mut remaining = 0;
+        for (i, &b) in c.iter().enumerate() {
+            n |= (b as u32) << (16 - i * 8);
+            remaining += 1;
+        }
+        match remaining {
+            1 => {
+                out.push(ALPHABET[(n >> 18) as usize & 0x3F] as char);
+                out.push(ALPHABET[(n >> 12) as usize & 0x3F] as char);
+                out.push('=');
+                out.push('=');
+            }
+            2 => {
+                out.push(ALPHABET[(n >> 18) as usize & 0x3F] as char);
+                out.push(ALPHABET[(n >> 12) as usize & 0x3F] as char);
+                out.push(ALPHABET[(n >> 6) as usize & 0x3F] as char);
+                out.push('=');
+            }
+            _ => {
+                out.push(ALPHABET[(n >> 18) as usize & 0x3F] as char);
+                out.push(ALPHABET[(n >> 12) as usize & 0x3F] as char);
+                out.push(ALPHABET[(n >> 6) as usize & 0x3F] as char);
+                out.push(ALPHABET[n as usize & 0x3F] as char);
+            }
+        }
+    }
+    out
 }
 
 /// Liste les entrées (masqués si secret), du plus récent au plus ancien.
@@ -113,8 +155,16 @@ fn search_entries(query: String, limit: Option<usize>) -> Vec<EntryDto> {
 }
 
 /// Renvoie le contenu de l'entrée. Les secrets sont masqués (toujours).
+/// Les entrées image rendent une empreinte lisible (pas le binaire).
 #[tauri::command]
 fn get_content(id: String) -> String {
+    if let Ok(entries) = store::load_entries() {
+        if let Some(e) = entries.iter().find(|e| e.id == id) {
+            if e.kind == "image" {
+                return format!("Image ({})", e.preview);
+            }
+        }
+    }
     if let Ok(content) = store::get_content(&id) {
         if let Ok(entries) = store::load_entries() {
             if let Some(e) = entries.iter().find(|e| e.id == id) {
@@ -129,11 +179,26 @@ fn get_content(id: String) -> String {
     }
 }
 
-/// Recopie l'entrée dans le presse-papiers système.
+/// Recopie l'entrée (texte ou image) dans le presse-papiers système.
 #[tauri::command]
 fn copy_entry(id: String) -> Result<(), String> {
-    let content = store::get_content(&id).map_err(to_err)?;
-    clipboard::write_clipboard(&content).map_err(to_err)
+    let entries = store::load_entries().map_err(to_err)?;
+    let entry = entries
+        .iter()
+        .find(|e| e.id == id)
+        .ok_or_else(|| format!("entrée « {} » introuvable", id))?;
+    if entry.kind == "image" {
+        let (bytes, _) = store::get_image(&entry.id).map_err(to_err)?;
+        clipboard::write_image(&bytes).map_err(to_err)?;
+        *WRITTEN_IMAGE.lock().unwrap() = Some(bytes);
+        *WRITTEN_TEXT.lock().unwrap() = None;
+    } else {
+        let content = store::get_content(&entry.id).map_err(to_err)?;
+        clipboard::write_clipboard(&content).map_err(to_err)?;
+        *WRITTEN_TEXT.lock().unwrap() = Some(content);
+        *WRITTEN_IMAGE.lock().unwrap() = None;
+    }
+    Ok(())
 }
 
 /// Copie puis **colle directement** le contenu (Windows) : la fenêtre se
@@ -175,10 +240,25 @@ fn paste_into_foreground_window(hwnd: isize) {
     }
 }
 
-/// Saisie dans le presse-papiers + colle direct dans la fenêtre de saisie.
-/// Montre la fenêtre seulement à vide — la ferme aussitôt après.
-fn paste_content(app: &tauri::AppHandle, content: &str) -> Result<(), String> {
-    clipboard::write_clipboard(content).map_err(to_err)?;
+/// Copie + colle directement dans la fenêtre de saisie (text ou image).
+fn paste_entry_content(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
+    let entries = store::load_entries().map_err(to_err)?;
+    let entry = entries
+        .iter()
+        .find(|e| e.id == id)
+        .ok_or_else(|| format!("entrée « {} » introuvable", id))?;
+
+    if entry.kind == "image" {
+        let (bytes, _mime) = store::get_image(&entry.id).map_err(to_err)?;
+        clipboard::write_image(&bytes).map_err(to_err)?;
+        *WRITTEN_IMAGE.lock().unwrap() = Some(bytes);
+        *WRITTEN_TEXT.lock().unwrap() = None;
+    } else {
+        let content = store::get_content(&entry.id).map_err(to_err)?;
+        clipboard::write_clipboard(&content).map_err(to_err)?;
+        *WRITTEN_TEXT.lock().unwrap() = Some(content);
+        *WRITTEN_IMAGE.lock().unwrap() = None;
+    }
 
     // Cache la fenêtre (la fenêtre de saisie redevient active)
     if let Some(w) = app.get_webview_window("main") {
@@ -194,11 +274,10 @@ fn paste_content(app: &tauri::AppHandle, content: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Recopie l'entrée dans le presse-papiers et **colle** dans la fenêtre de saisie.
+/// Recopie l'entrée (texte ou image) dans le presse-papiers et **colle** dans la fenêtre de saisie.
 #[tauri::command]
 fn copy_and_paste(id: String, app: tauri::AppHandle) -> Result<(), String> {
-    let content = store::get_content(&id).map_err(to_err)?;
-    paste_content(&app, &content)
+    paste_entry_content(&app, &id)
 }
 
 /// Recopie le snippet dans le presse-papiers et **colle** dans la fenêtre de saisie.
@@ -207,7 +286,19 @@ fn snippet_and_paste(name: String, app: tauri::AppHandle) -> Result<(), String> 
     let content = snippets::get_snippet(&name)
         .map_err(to_err)?
         .ok_or_else(|| format!("snippet « {} » introuvable", name))?;
-    paste_content(&app, &content)
+    clipboard::write_clipboard(&content).map_err(to_err)?;
+    *WRITTEN_TEXT.lock().unwrap() = Some(content);
+    *WRITTEN_IMAGE.lock().unwrap() = None;
+    // Cache la fenêtre (la fenêtre de saisie redevient active)
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.hide();
+    }
+    #[cfg(windows)]
+    {
+        let prev = *PREVIOUS_WINDOW.lock().unwrap();
+        paste_into_foreground_window(prev);
+    }
+    Ok(())
 }
 
 /// Bascule l'état épinglé d'une entrée.
@@ -235,13 +326,24 @@ fn push_to_stack(id: String) -> Result<usize, String> {
 }
 
 /// Colle le premier clip de la file (dans l'ordre) et le retire —
-/// comportement « paste stack » d'ORTU.
+/// comportement « paste stack » d'ORTU (texte ou image).
 #[tauri::command]
 fn stack_next() -> Result<Option<String>, String> {
     let id = paste_stack::pop_stack().map_err(to_err)?;
     if let Some(ref id) = id {
-        let content = store::get_content(id).map_err(to_err)?;
-        clipboard::write_clipboard(&content).map_err(to_err)?;
+        let entries = store::load_entries().map_err(to_err)?;
+        if let Some(e) = entries.iter().find(|e| e.id == *id) {
+            if e.kind == "image" {
+                let (bytes, _) = store::get_image(id).map_err(to_err)?;
+                clipboard::write_image(&bytes).map_err(to_err)?;
+                *WRITTEN_IMAGE.lock().unwrap() = Some(bytes);
+            } else {
+                let content = store::get_content(id).map_err(to_err)?;
+                clipboard::write_clipboard(&content).map_err(to_err)?;
+                *WRITTEN_TEXT.lock().unwrap() = Some(content);
+                *WRITTEN_IMAGE.lock().unwrap() = None;
+            }
+        }
     }
     Ok(id)
 }
@@ -252,8 +354,7 @@ fn stack_next() -> Result<Option<String>, String> {
 fn stack_paste_next(app: tauri::AppHandle) -> Result<Option<String>, String> {
     let id = paste_stack::pop_stack().map_err(to_err)?;
     if let Some(ref id) = id {
-        let content = store::get_content(id).map_err(to_err)?;
-        paste_content(&app, &content)?;
+        paste_entry_content(&app, id)?;
     }
     Ok(id)
 }
@@ -409,6 +510,15 @@ fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
                 }
             }
         });
+        let app_handle = app_handle.clone();
+        // Clic hors de la fenêtre → elle se cache (reste dans le tray)
+        w.on_window_event(move |event| {
+            if let tauri::WindowEvent::Focused(false) = event {
+                if let Some(w) = app_handle.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+            }
+        });
     }
 
     Ok(())
@@ -457,27 +567,76 @@ fn setup_global_shortcut(_app: &mut tauri::App) -> tauri::Result<()> {
 /// Thread de capture : lit le presse-papiers toutes les 500ms, archive les
 /// copies (classifiées + masquées) et notifie la GUI via l'événement
 /// `clip_captured`.
+const MAX_IMAGE_BYTES: usize = 25 * 1024 * 1024;
+
 fn start_watcher(app: tauri::AppHandle) {
     std::thread::spawn(move || {
-        let mut last: Option<String> = None;
+        let mut last_text: Option<String> = None;
+        let mut last_image: Option<Vec<u8>> = None;
         loop {
             std::thread::sleep(std::time::Duration::from_millis(500));
             if !CAPTURE_ENABLED.load(Ordering::SeqCst) {
                 continue;
             }
+
+            // Contenu écrit par l'app elle-même (paste direct) — pas de ré-archive.
+            let just_text = WRITTEN_TEXT.lock().unwrap().clone();
+            let just_image = WRITTEN_IMAGE.lock().unwrap().clone();
+
+            // 1) Texte — priorité s'il existe et est utile.
             let text = match clipboard::read_clipboard() {
-                Ok(Some(t)) => t,
-                _ => continue,
+                Ok(Some(t)) => Some(t),
+                _ => None,
             };
-            if text.trim().is_empty() || text.chars().count() < 2 {
+            if let Some(t) = text {
+                if !t.trim().is_empty() && t.chars().count() >= 2 {
+                    if let Some(j) = &just_text {
+                        if t == *j {
+                            WRITTEN_TEXT.lock().unwrap().take();
+                            last_text = Some(t);
+                            last_image = None;
+                            continue;
+                        }
+                    }
+                    if last_text.as_deref() != Some(t.as_str()) {
+                        let kind = classify::classify(&t).as_str().to_string();
+                        if store::add_entry(&kind, &t).is_ok() {
+                            last_text = Some(t.clone());
+                            last_image = None;
+                            let _ = app.emit("clip_captured", ());
+                        }
+                    }
+                    continue;
+                }
+                // Texte vide ou trop court — on passe à la vérification image.
+            }
+
+            // 2) Image (PNG, ≤ MAX_IMAGE_BYTES)
+            let image = match clipboard::read_image() {
+                Ok(Some(bytes)) => Some(bytes),
+                Ok(None) => None,
+                Err(_) => None,
+            };
+            let Some(bytes) = image else {
+                continue;
+            };
+            if bytes.len() < 16 || bytes.len() > MAX_IMAGE_BYTES {
                 continue;
             }
-            if last.as_deref() == Some(text.as_str()) {
+            if let Some(j) = &just_image {
+                if bytes == *j {
+                    WRITTEN_IMAGE.lock().unwrap().take();
+                    last_image = Some(bytes);
+                    last_text = None;
+                    continue;
+                }
+            }
+            if last_image.as_deref() == Some(bytes.as_slice()) {
                 continue;
             }
-            let kind = classify::classify(&text).as_str().to_string();
-            if store::add_entry(&kind, &text).is_ok() {
-                last = Some(text);
+            if store::add_image_entry(&bytes).is_ok() {
+                last_image = Some(bytes);
+                last_text = None;
                 let _ = app.emit("clip_captured", ());
             }
         }
@@ -519,6 +678,24 @@ fn diagnostics() -> Diagnostics {
         snippets: snippets::list_snippets().unwrap_or_default().len(),
         clipboard_backend: clipboard::install_hint().to_string(),
     }
+}
+
+/// Renvoie l'image enregistrée d'une entrée (base64 + mime) pour l'affichage frontend.
+#[derive(Serialize)]
+struct ImageDto {
+    base64: String,
+    mime_type: String,
+    size: usize,
+}
+
+#[tauri::command]
+fn get_image(id: String) -> Result<ImageDto, String> {
+    let (bytes, mime) = store::get_image(&id).map_err(to_err)?;
+    Ok(ImageDto {
+        size: bytes.len(),
+        base64: base64_encode(&bytes),
+        mime_type: mime,
+    })
 }
 
 /// Liste les snippets.
@@ -574,6 +751,7 @@ fn main() {
             copy_entry,
             copy_and_paste,
             snippet_and_paste,
+            get_image,
             toggle_pin,
             delete_entry,
             push_to_stack,

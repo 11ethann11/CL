@@ -175,6 +175,56 @@ fn sanitize_field(s: &str) -> String {
         .join(" ")
 }
 
+/// Écrit une image dans le stockage (PNG) : `contents/<id>.png`.
+/// Renvoie l'id de l'entrée créée.
+pub fn add_image_entry(bytes: &[u8]) -> io::Result<String> {
+    util::ensure_dirs()?;
+    let id = next_id()?;
+    let ts = util::now_unix();
+    let preview = format!("Image ({})", fmt_size(bytes.len()));
+    let mut entry = Entry::new("image", &preview, id, ts);
+    let mut candidate = entry.id.clone();
+    let mut suffix = 0u32;
+    while util::image_path(&candidate, "png").exists() {
+        suffix += 1;
+        candidate = format!("{}{:02x}", entry.id, suffix);
+    }
+    entry.id = candidate;
+    std::fs::write(util::image_path(&entry.id, "png"), bytes)?;
+
+    // Ligne dans history.log — même mécanisme que add_entry.
+    let mut f = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(util::history_path())?;
+    if let Err(e) = writeln!(f, "{}", entry.to_line()) {
+        let _ = fs::remove_file(util::image_path(&entry.id, "png"));
+        return Err(e);
+    }
+    f.sync_all()?;
+
+    Ok(entry.id)
+}
+
+/// Taille lisible d'un fichier en octets.
+fn fmt_size(bytes: usize) -> String {
+    if bytes < 1024 {
+        format!("{} o", bytes)
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} Ko", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.1} Mo", bytes as f64 / (1024.0 * 1024.0))
+    }
+}
+
+/// Lit l'image enregistrée (PNG) et renvoie (données, mime).
+pub fn get_image(id: &str) -> io::Result<(Vec<u8>, String)> {
+    let path = util::image_path(id, "png");
+    let bytes = std::fs::read(&path)
+        .map_err(|e| io::Error::new(io::ErrorKind::NotFound, format!("image « {} » introuvable : {}", id, e)))?;
+    Ok((bytes, "image/png".to_string()))
+}
+
 /// Lit et incrémente le compteur d'ids (unicité séquentielle).
 fn next_id() -> io::Result<String> {
     let seq_path = util::data_dir().join("seq");
@@ -310,13 +360,23 @@ pub fn set_pin(id_prefix: &str, pinned: bool) -> io::Result<Entry> {
 }
 
 /// Supprime une entrée (et son fichier de contenu).
+/// Supprime les fichiers de contenu (texte et/ou image) liés à une entrée.
+fn remove_entry_files(id: &str) {
+    let _ = fs::remove_file(util::content_path(id));
+    let _ = fs::remove_file(util::image_path(id, "png"));
+    let _ = fs::remove_file(util::image_path(id, "jpg"));
+    let _ = fs::remove_file(util::image_path(id, "jpeg"));
+    let _ = fs::remove_file(util::image_path(id, "webp"));
+    let _ = fs::remove_file(util::image_path(id, "gif"));
+}
+
 pub fn delete_entry(id_prefix: &str) -> io::Result<Entry> {
     let mut entries = load_entries()?;
     let idx = find_index(&entries, id_prefix)
         .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))?;
     let removed = entries.remove(idx);
     rewrite_entries(&entries)?;
-    let _ = fs::remove_file(util::content_path(&removed.id));
+    remove_entry_files(&removed.id);
     Ok(removed)
 }
 
@@ -364,7 +424,7 @@ pub fn apply_cleanup(max_age_days: Option<i64>, max_count: usize, dry_run: bool)
     entries.retain(|e| !ids.contains(&e.id));
     rewrite_entries(&entries)?;
     for e in &removed {
-        let _ = fs::remove_file(util::content_path(&e.id));
+        remove_entry_files(&e.id);
     }
     Ok((removed, false))
 }
@@ -396,5 +456,22 @@ mod tests {
         let dirty = "a\n\r b\t c\u{1F}d";
         let s = sanitize_field(dirty);
         assert_eq!(s, "a b c d");
+    }
+
+    #[test]
+    fn fmt_size_formats_bytes() {
+        assert_eq!(fmt_size(0), "0 o");
+        assert_eq!(fmt_size(512), "512 o");
+        assert_eq!(fmt_size(1536), "1.5 Ko");
+        assert_eq!(fmt_size(7 * 1024 * 1024), "7.0 Mo");
+    }
+
+    #[test]
+    fn image_preview_looks_like_a_preview() {
+        // La preview d'une image doit être un texte simple (sans contrôle) qui
+        // indique sa taille — vérifié ici via la formule (pure).
+        let preview = format!("Image ({})", fmt_size(2048));
+        assert_eq!(preview, "Image (2.0 Ko)");
+        assert!(!preview.contains('\u{1F}'));
     }
 }

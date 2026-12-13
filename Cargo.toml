@@ -13,6 +13,12 @@ license = "MIT"
 # Cryptage des secrets au repos (AES-256-GCM).
 aes-gcm = "0.10"
 rand = "0.8"
+# Accès native au presse-papiers (texte / image / fichiers).
+arboard = "3"
+# Encode/decode PNG pour le stockage des images.
+image = { version = "0.25", default-features = false, features = ["png"] }
+# Index de recherche plein-texte (FTS5) — base SQLite embarquée.
+rusqlite = { version = "0.31", features = ["bundled"] }
 
 [lib]
 name = "clipstack"

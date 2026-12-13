@@ -12,9 +12,10 @@
 
 use tauri::Emitter;
 use tauri::Manager;
-use clipstack::{classify, clipboard, snippets, search, stack as paste_stack, store, util};
+use clipstack::{classify, clipboard, index as fs_index, snippets, search, stack as paste_stack, store, util};
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -38,6 +39,7 @@ static PREVIOUS_WINDOW: Mutex<isize> = Mutex::new(0);
 /// ré-archive immédiatement le même contenu (doublon).
 static WRITTEN_TEXT: Mutex<Option<String>> = Mutex::new(None);
 static WRITTEN_IMAGE: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+static WRITTEN_FILES: Mutex<Option<Vec<PathBuf>>> = Mutex::new(None);
 
 #[derive(Serialize, Clone)]
 struct EntryDto {
@@ -132,16 +134,51 @@ fn list_entries(limit: Option<usize>, kind: Option<String>, pinned: Option<bool>
 }
 
 /// Recherche floue sur les entrées (mêmes règles que le moteur partagé).
+/// Chemin indexé FTS5 (pré-filtrage) + notation finale in-process ;
+/// repli sur la recherche en mémoire si la base est indisponible.
 #[tauri::command]
 fn search_entries(query: String, limit: Option<usize>) -> Vec<EntryDto> {
     let now = util::now_unix();
+    let limit = limit.unwrap_or(30);
+
+    // Chemin indexé : le MATCH FTS5 filtre les candidats (léger : ~200 max),
+    // on note/ordonne par le scorer fuzzy existant, puis on construit les DTO
+    // directement — pas de relecture du disque pour chaque candidat.
+    // Si rien ne matche (query court ou fuzzy exotique), repli en mémoire
+    // pour ne rien perdre (et couvrir les secrets, jamais indexés).
+    if let Ok(matches) = fs_index::query(&query, 200) {
+        let mut scored: Vec<(&fs_index::IndexEntry, i32)> = matches
+            .iter()
+            .filter_map(|m| {
+                let age = (now - m.ts).max(0) as u32 / 86400;
+                let base = search::fuzzy_score(&query, &m.preview, age)?;
+                let s = base + if m.pinned { 60 } else { 0 };
+                Some((m, s))
+            })
+            .collect();
+        scored.sort_by(|a, b| b.1.cmp(&a.1));
+        if !scored.is_empty() {
+            return scored
+                .into_iter()
+                .take(limit)
+                .map(|(m, _)| EntryDto {
+                    id: m.id.clone(),
+                    ts_human: util::fmt_datetime(m.ts),
+                    kind: m.kind.clone(),
+                    pinned: m.pinned,
+                    preview: m.preview.clone(),
+                })
+                .collect();
+        }
+    }
+
+    // Repli : recherche en mémoire (ancien comportement).
     let entries = store::load_entries().unwrap_or_default();
     let mut scored: Vec<(&store::Entry, i32)> = entries
         .iter()
         .filter_map(|e| {
             let age = (now - e.ts).max(0) as u32 / 86400;
             let base = search::fuzzy_score(&query, &e.preview, age)?;
-            // Épinglés : légère priorité (+60)
             let s = base + if e.pinned { 60 } else { 0 };
             Some((e, s))
         })
@@ -149,7 +186,7 @@ fn search_entries(query: String, limit: Option<usize>) -> Vec<EntryDto> {
     scored.sort_by(|a, b| b.1.cmp(&a.1));
     scored
         .into_iter()
-        .take(limit.unwrap_or(30))
+        .take(limit)
         .map(|(e, _)| EntryDto::from(e))
         .collect()
 }
@@ -162,6 +199,8 @@ fn get_content(id: String) -> String {
         if let Some(e) = entries.iter().find(|e| e.id == id) {
             if e.kind == "image" {
                 return format!("Image ({})", e.preview);
+            } else if e.kind == "file" {
+                return format!("Fichier ({})", e.preview);
             }
         }
     }
@@ -192,11 +231,19 @@ fn copy_entry(id: String) -> Result<(), String> {
         clipboard::write_image(&bytes).map_err(to_err)?;
         *WRITTEN_IMAGE.lock().unwrap() = Some(bytes);
         *WRITTEN_TEXT.lock().unwrap() = None;
+        *WRITTEN_FILES.lock().unwrap() = None;
+    } else if entry.kind == "file" {
+        let paths = store::get_files(&entry.id).map_err(to_err)?;
+        clipboard::write_files(&paths).map_err(to_err)?;
+        *WRITTEN_FILES.lock().unwrap() = Some(paths);
+        *WRITTEN_TEXT.lock().unwrap() = None;
+        *WRITTEN_IMAGE.lock().unwrap() = None;
     } else {
         let content = store::get_content(&entry.id).map_err(to_err)?;
         clipboard::write_clipboard(&content).map_err(to_err)?;
         *WRITTEN_TEXT.lock().unwrap() = Some(content);
         *WRITTEN_IMAGE.lock().unwrap() = None;
+        *WRITTEN_FILES.lock().unwrap() = None;
     }
     Ok(())
 }
@@ -253,11 +300,19 @@ fn paste_entry_content(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
         clipboard::write_image(&bytes).map_err(to_err)?;
         *WRITTEN_IMAGE.lock().unwrap() = Some(bytes);
         *WRITTEN_TEXT.lock().unwrap() = None;
+        *WRITTEN_FILES.lock().unwrap() = None;
+    } else if entry.kind == "file" {
+        let paths = store::get_files(&entry.id).map_err(to_err)?;
+        clipboard::write_files(&paths).map_err(to_err)?;
+        *WRITTEN_FILES.lock().unwrap() = Some(paths);
+        *WRITTEN_TEXT.lock().unwrap() = None;
+        *WRITTEN_IMAGE.lock().unwrap() = None;
     } else {
         let content = store::get_content(&entry.id).map_err(to_err)?;
         clipboard::write_clipboard(&content).map_err(to_err)?;
         *WRITTEN_TEXT.lock().unwrap() = Some(content);
         *WRITTEN_IMAGE.lock().unwrap() = None;
+        *WRITTEN_FILES.lock().unwrap() = None;
     }
 
     // Cache la fenêtre (la fenêtre de saisie redevient active)
@@ -337,11 +392,20 @@ fn stack_next() -> Result<Option<String>, String> {
                 let (bytes, _) = store::get_image(id).map_err(to_err)?;
                 clipboard::write_image(&bytes).map_err(to_err)?;
                 *WRITTEN_IMAGE.lock().unwrap() = Some(bytes);
+                *WRITTEN_TEXT.lock().unwrap() = None;
+                *WRITTEN_FILES.lock().unwrap() = None;
+            } else if e.kind == "file" {
+                let paths = store::get_files(id).map_err(to_err)?;
+                clipboard::write_files(&paths).map_err(to_err)?;
+                *WRITTEN_FILES.lock().unwrap() = Some(paths);
+                *WRITTEN_TEXT.lock().unwrap() = None;
+                *WRITTEN_IMAGE.lock().unwrap() = None;
             } else {
                 let content = store::get_content(id).map_err(to_err)?;
                 clipboard::write_clipboard(&content).map_err(to_err)?;
                 *WRITTEN_TEXT.lock().unwrap() = Some(content);
                 *WRITTEN_IMAGE.lock().unwrap() = None;
+                *WRITTEN_FILES.lock().unwrap() = None;
             }
         }
     }
@@ -572,6 +636,7 @@ fn start_watcher(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         let mut last_text: Option<String> = None;
         let mut last_image: Option<Vec<u8>> = None;
+        let mut last_files: Option<Vec<PathBuf>> = None;
         loop {
             std::thread::sleep(std::time::Duration::from_millis(500));
             if !CAPTURE_ENABLED.load(Ordering::SeqCst) {
@@ -581,6 +646,7 @@ fn start_watcher(app: tauri::AppHandle) {
             // Contenu écrit par l'app elle-même (paste direct) — pas de ré-archive.
             let just_text = WRITTEN_TEXT.lock().unwrap().clone();
             let just_image = WRITTEN_IMAGE.lock().unwrap().clone();
+            let just_files = WRITTEN_FILES.lock().unwrap().clone();
 
             // 1) Texte — priorité s'il existe et est utile.
             let text = match clipboard::read_clipboard() {
@@ -594,6 +660,7 @@ fn start_watcher(app: tauri::AppHandle) {
                             WRITTEN_TEXT.lock().unwrap().take();
                             last_text = Some(t);
                             last_image = None;
+                            last_files = None;
                             continue;
                         }
                     }
@@ -602,6 +669,7 @@ fn start_watcher(app: tauri::AppHandle) {
                         if store::add_entry(&kind, &t).is_ok() {
                             last_text = Some(t.clone());
                             last_image = None;
+                            last_files = None;
                             let _ = app.emit("clip_captured", ());
                         }
                     }
@@ -616,27 +684,54 @@ fn start_watcher(app: tauri::AppHandle) {
                 Ok(None) => None,
                 Err(_) => None,
             };
-            let Some(bytes) = image else {
-                continue;
-            };
-            if bytes.len() < 16 || bytes.len() > MAX_IMAGE_BYTES {
-                continue;
-            }
-            if let Some(j) = &just_image {
-                if bytes == *j {
-                    WRITTEN_IMAGE.lock().unwrap().take();
-                    last_image = Some(bytes);
-                    last_text = None;
+            if let Some(bytes) = image {
+                if bytes.len() >= 16 && bytes.len() <= MAX_IMAGE_BYTES {
+                    if let Some(j) = &just_image {
+                        if bytes == *j {
+                            WRITTEN_IMAGE.lock().unwrap().take();
+                            last_image = Some(bytes);
+                            last_text = None;
+                            last_files = None;
+                            continue;
+                        }
+                    }
+                    if last_image.as_deref() == Some(bytes.as_slice()) {
+                        continue;
+                    }
+                    if store::add_image_entry(&bytes).is_ok() {
+                        last_image = Some(bytes);
+                        last_text = None;
+                        last_files = None;
+                        let _ = app.emit("clip_captured", ());
+                    }
                     continue;
                 }
             }
-            if last_image.as_deref() == Some(bytes.as_slice()) {
-                continue;
-            }
-            if store::add_image_entry(&bytes).is_ok() {
-                last_image = Some(bytes);
-                last_text = None;
-                let _ = app.emit("clip_captured", ());
+
+            // 3) Fichiers (arboard file_list)
+            let files = match clipboard::read_files() {
+                Ok(f) => f,
+                Err(_) => Vec::new(),
+            };
+            if !files.is_empty() {
+                if let Some(j) = &just_files {
+                    if files == *j {
+                        WRITTEN_FILES.lock().unwrap().take();
+                        last_files = Some(files);
+                        last_text = None;
+                        last_image = None;
+                        continue;
+                    }
+                }
+                if last_files.as_deref() == Some(files.as_slice()) {
+                    continue;
+                }
+                if store::add_file_entry(&files).is_ok() {
+                    last_files = Some(files);
+                    last_text = None;
+                    last_image = None;
+                    let _ = app.emit("clip_captured", ());
+                }
             }
         }
     });
@@ -663,6 +758,7 @@ struct Diagnostics {
     stack_len: usize,
     snippets: usize,
     clipboard_backend: String,
+    index_status: String,
 }
 
 /// État du runtime (version, dossier de données, compteurs).
@@ -676,6 +772,7 @@ fn diagnostics() -> Diagnostics {
         stack_len: paste_stack::stack_len().unwrap_or(0),
         snippets: snippets::list_snippets().unwrap_or_default().len(),
         clipboard_backend: clipboard::install_hint().to_string(),
+        index_status: fs_index::status(),
     }
 }
 

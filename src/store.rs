@@ -225,6 +225,65 @@ pub fn get_image(id: &str) -> io::Result<(Vec<u8>, String)> {
     Ok((bytes, "image/png".to_string()))
 }
 
+/// Crée une entrée « fichier » : stocke la liste des chemins absolus
+/// (un par ligne) dans `contents/<id>.txt`. Preview = premier fichier
+/// (ou « N fichiers »). Renvoie l'id de l'entrée créée.
+pub fn add_file_entry(paths: &[std::path::PathBuf]) -> io::Result<String> {
+    if paths.is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "liste de fichiers vide"));
+    }
+    util::ensure_dirs()?;
+    let id = next_id()?;
+    let ts = util::now_unix();
+    let preview = if paths.len() == 1 {
+        paths[0]
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| paths[0].to_string_lossy().into_owned())
+    } else {
+        format!("{} fichiers", paths.len())
+    };
+    let content = paths
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut entry = Entry::new("file", &preview, id, ts);
+    let mut candidate = entry.id.clone();
+    let mut suffix = 0u32;
+    while util::content_path(&candidate).exists() {
+        suffix += 1;
+        candidate = format!("{}{:02x}", entry.id, suffix);
+    }
+    entry.id = candidate;
+    std::fs::write(util::content_path(&entry.id), content)?;
+
+    // Ligne dans history.log
+    let mut f = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(util::history_path())?;
+    if let Err(e) = writeln!(f, "{}", entry.to_line()) {
+        let _ = fs::remove_file(util::content_path(&entry.id));
+        return Err(e);
+    }
+    f.sync_all()?;
+
+    Ok(entry.id)
+}
+
+/// Lit la liste des chemins d'une entrée « fichier ».
+pub fn get_files(id: &str) -> io::Result<Vec<std::path::PathBuf>> {
+    let content = std::fs::read_to_string(util::content_path(id))
+        .map_err(|e| io::Error::new(io::ErrorKind::NotFound, format!("fichiers « {} » introuvables : {}", id, e)))?;
+    Ok(content
+        .lines()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| std::path::PathBuf::from(s))
+        .collect())
+}
+
 /// Lit et incrémente le compteur d'ids (unicité séquentielle).
 fn next_id() -> io::Result<String> {
     let seq_path = util::data_dir().join("seq");

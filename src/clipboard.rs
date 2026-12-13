@@ -1,11 +1,15 @@
-//! Accès au presse-papiers système via des commandes externes —
-//! aucune dépendance GUI/native, fonctionne sur macOS/Windows/Linux.
+//! Accès au presse-papiers système.
 //!
-//! - macOS : `pbpaste` / `pbcopy` (toujours disponibles)
-//! - Linux : Wayland (`wl-paste` / `wl-copy`), sinon X11 (`xclip -selection clipboard`)
-//! - Windows : PowerShell (`Get-Clipboard -Raw` / pipe vers `clip.exe`)
+//! - Images / fichiers (capture et lecture) : `arboard` — API native OS
+//!   (CF_DIB/CF_BITMAP sur Windows, PNG sous `image/png` sur macOS/Wayland,
+//!   FileList sur Windows/macOS/Linux). Pas de sous-processus.
+//! - Texte : commandes externes (départements historiques) —
+//!   macOS : `pbpaste` / `pbcopy` · Linux : `wl-paste`/`wl-copy` (Wayland)
+//!   ou `xclip` (X11) · Windows : `Get-Clipboard` / `clip.exe`
+//!   (la couche texte n'a pas encore été migrée vers `arboard`).
 
 use std::io::Write;
+use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,125 +140,90 @@ pub fn write_clipboard(text: &str) -> Result<(), String> {
     }
 }
 
-fn output_bytes(cmd: &str, args: &[&str]) -> Result<Vec<u8>, String> {
-    let mut command = Command::new(cmd);
-    command.args(args);
-    no_console_child(&mut command);
-    let out = command
-        .output()
-        .map_err(|e| format!("commande « {} » impossible : {}", cmd, e))?;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("« {} » a échoué : {}", cmd, err.trim()));
-    }
-    Ok(out.stdout)
-}
-
-fn write_stdin_bytes(cmd: &str, args: &[&str], input: &[u8]) -> Result<(), String> {
-    let mut command = Command::new(cmd);
-    command
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-    no_console_child(&mut command);
-    let mut child = command
-        .spawn()
-        .map_err(|e| format!("commande « {} » impossible : {}", cmd, e))?;
-    let mut stdin = child.stdin.take().ok_or_else(|| "stdin introuvable".to_string())?;
-    let input = input.to_vec();
-    let handle = std::thread::spawn(move || stdin.write_all(&input));
-    let out = child.wait_with_output().map_err(|e| {
-        format!("attente « {} » impossible : {}", cmd, e)
-    })?;
-    let _ = handle.join();
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("« {} » a échoué : {}", cmd, err.trim()));
-    }
-    Ok(())
-}
-
-/// Lit l'image actuelle du presse-papiers (encodée en PNG, ou l'entrée binaire
-/// selon la plateforme). Renvoie `None` si le presse-papiers ne contient pas
-/// d'image. Erreur uniquement si la commande externe échoue.
+/// Lit l'image actuelle du presse-papiers (PNG).
+/// Renvoie `None` si le presse-papiers ne contient pas d'image.
+/// Utilise `arboard` (API native OS) + `image` crate pour encoder le PNG.
 pub fn read_image() -> Result<Option<Vec<u8>>, String> {
-    match backend() {
-        Backend::Windows => {
-            let tmp = std::env::temp_dir().join("clipstack_clipboard.png");
-            let _ = std::fs::remove_file(&tmp);
-            let out = output(
-                "powershell",
-                &[
-                    "-NoProfile",
-                    "-Command",
-                    "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \
-                     $img = Get-Clipboard -Format Image -ErrorAction SilentlyContinue; \
-                     if ($img) { $img.Save([IO.Path]::GetTempPath() + 'clipstack_clipboard.png', [System.Drawing.Imaging.ImageFormat]::Png) }",
-                ],
-            );
-            // En échec de la commande PowerShell (0 image), on ignore.
-            let _ = out;
-            match std::fs::read(&tmp) {
-                Ok(bytes) if bytes.len() >= 16 => Ok(Some(bytes)),
-                _ => Ok(None),
-            }
-        }
-        Backend::MacOS => {
-            let bytes = output_bytes("pbpaste", &["-Prefer", "png"])?;
-            Ok(if bytes.is_empty() { None } else { Some(bytes) })
-        }
-        Backend::Wayland => {
-            let bytes = output_bytes("wl-paste", &["--type", "image/png", "--no-newline"])?;
-            Ok(if bytes.is_empty() { None } else { Some(bytes) })
-        }
-        Backend::X11 => {
-            let bytes = output_bytes("xclip", &["-selection", "clipboard", "-target", "image/png", "-o"])?;
-            Ok(if bytes.is_empty() { None } else { Some(bytes) })
-        }
-        Backend::Unsupported => Err(
-            "plateforme non supportée pour l'accès au presse-papiers".to_string(),
-        ),
+    let mut clipboard = arboard::Clipboard::new()
+        .map_err(|e| format!("presse-papiers indisponible : {}", e))?;
+    let img = match clipboard.get_image() {
+        Ok(img) => img,
+        Err(arboard::Error::ContentNotAvailable) => return Ok(None),
+        Err(e) => return Err(format!("lecture image impossible : {}", e)),
+    };
+    let (w, h) = (img.width as u32, img.height as u32);
+    if w == 0 || h == 0 {
+        return Ok(None);
     }
+    let raw = img.into_owned_bytes();
+    let expected = (w as usize) * (h as usize) * 4;
+    if raw.len() != expected {
+        return Err(format!(
+            "taille image incohérente ({} octets pour {}x{} RGBA)",
+            raw.len(), w, h
+        ));
+    }
+    let rgba = image::RgbaImage::from_raw(w, h, raw.to_vec())
+        .ok_or_else(|| "pixel buffer invalide".to_string())?;
+    let mut png = Vec::new();
+    let mut cursor = std::io::Cursor::new(&mut png);
+    rgba.write_to(&mut cursor, image::ImageFormat::Png)
+        .map_err(|e| format!("encodage PNG impossible : {}", e))?;
+    Ok(Some(png))
 }
 
 /// Écrit une image (PNG) dans le presse-papiers système.
 pub fn write_image(bytes: &[u8]) -> Result<(), String> {
-    match backend() {
-        Backend::Windows => {
-            let tmp = std::env::temp_dir().join("clipstack_write.png");
-            std::fs::write(&tmp, bytes)
-                .map_err(|e| format!("écriture temporaire impossible : {}", e))?;
-            let res = output(
-                "powershell",
-                &[
-                    "-NoProfile",
-                    "-Command",
-                    "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \
-                     $img = [System.Drawing.Image]::FromFile([IO.Path]::GetTempPath() + 'clipstack_write.png'); \
-                     Set-Clipboard -Format Image -Value $img",
-                ],
-            );
-            let _ = std::fs::remove_file(&tmp);
-            res?;
-            Ok(())
-        }
-        Backend::MacOS => write_stdin_bytes("pbcopy", &[], bytes),
-        Backend::Wayland => write_stdin_bytes("wl-copy", &["--type", "image/png"], bytes),
-        Backend::X11 => write_stdin_bytes("xclip", &["-selection", "clipboard", "-target", "image/png", "-i"], bytes),
-        Backend::Unsupported => Err(
-            "plateforme non supportée pour l'accès au presse-papiers".to_string(),
-        ),
+    let img = image::load_from_memory(bytes)
+        .map_err(|e| format!("image PNG invalide : {}", e))?;
+    let rgba = img.to_rgba8();
+    let data = arboard::ImageData {
+        width: rgba.width() as usize,
+        height: rgba.height() as usize,
+        bytes: std::borrow::Cow::Owned(rgba.into_raw()),
+    };
+    let mut clipboard = arboard::Clipboard::new()
+        .map_err(|e| format!("presse-papiers indisponible : {}", e))?;
+    clipboard
+        .set_image(data)
+        .map_err(|e| format!("écriture image impossible : {}", e))?;
+    Ok(())
+}
+
+/// Lit la liste des fichiers copiés au presse-papiers (arboard).
+/// Renvoie une liste vide si le presse-papiers ne contient pas de fichiers
+/// (ou en priorité du texte/de l'image — voir le watcher).
+pub fn read_files() -> Result<Vec<PathBuf>, String> {
+    let mut clipboard = arboard::Clipboard::new()
+        .map_err(|e| format!("presse-papiers indisponible : {}", e))?;
+    match clipboard.get().file_list() {
+        Ok(paths) => Ok(paths),
+        Err(arboard::Error::ContentNotAvailable) => Ok(Vec::new()),
+        Err(e) => Err(format!("lecture fichiers impossible : {}", e)),
     }
+}
+
+/// Écrit la liste des fichiers dans le presse-papiers système.
+/// (Les fichiers ne sont pas modifiés — seul leur chemin est copié.)
+pub fn write_files(paths: &[PathBuf]) -> Result<(), String> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let mut clipboard = arboard::Clipboard::new()
+        .map_err(|e| format!("presse-papiers indisponible : {}", e))?;
+    clipboard
+        .set()
+        .file_list(paths.iter().map(|p| p.as_path()))
+        .map_err(|e| format!("écriture fichiers impossible : {}", e))
 }
 
 /// Message d'aide pour installer la dépendance système.
 pub fn install_hint() -> &'static str {
     match backend() {
-        Backend::Wayland => "installez `wl-clipboard` (Wayland) — ex: apt install wl-clipboard",
-        Backend::X11 => "installez `xclip` (X11) — ex: apt install xclip, ou `wl-clipboard` (Wayland)",
-        Backend::MacOS => "pbpaste/pbcopy sont fournis par macOS",
-        Backend::Windows => "powershell et clip.exe sont fournis par Windows 11+",
+        Backend::Wayland => "Wayland natif via `arboard` (images/fichiers) — texte via `wl-paste`/`wl-copy`",
+        Backend::X11 => "X11 natif via `arboard` (images/fichiers) — texte via `xclip`",
+        Backend::MacOS => "macOS natif via `arboard` (images/fichiers) — texte via pbpaste/pbcopy",
+        Backend::Windows => "Windows natif via `arboard` (images/fichiers) — texte via clip.exe",
         Backend::Unsupported => "aucune dépendance connue pour cette plateforme",
     }
 }

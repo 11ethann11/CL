@@ -8,6 +8,7 @@ pub mod util;
 pub mod store;
 pub mod classify;
 pub mod search;
+pub mod index;
 pub mod stack;
 pub mod snippets;
 pub mod secrets;

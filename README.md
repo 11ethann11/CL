@@ -18,7 +18,8 @@
 - **Recherche floue** — phrase exacte > sous-chaîne > sous-séquence, recherche multi-mots (tous les mots doivent matcher), bonus aux frontières de mots et à la récence ; épinglés prioritaires, navigation ↑/↓ + Entrée.
 - **Masquage des secrets** — détection dès la première copie (tokens LLM, clés AWS/Google, GitHub PAT, Stripe, Slack, mots de passe/api_key/token), affichage masqué (`sk-abc…7890`), jamais en clair. **Secrets chiffrés au repos** (AES-256-GCM, clé locale générée dans `~/.clipstack/.key`). Copier un secret demande une confirmation explicite.
 - **Pile de collage (paste stack)** — file FIFO : bouton **Coller le prochain** recopie **et colle directement** dans la fenêtre de saisie, la fenêtre se masque.
-- **Images** — capture des images copiées (PNG in `contents/<id>.png`) avec thumbnail dans la liste, copier/coller (y compris direct dans la fenêtre de saisie) identique au texte.
+- **Images** — capture des images copiées (`arboard` → PNG in `contents/<id>.png`) avec thumbnail dans la liste, copier/coller (y compris direct dans la fenêtre de saisie) identique au texte.
+- **Fichiers** — capture des fichiers copiés (chemin exact conservé dans `contents/<id>.txt`, kind `file`, preview = nom du fichier), copier via `set file_list` (les fichiers réels ne sont jamais supprimés).
 - **Paste direct** — cliquer sur un clip (ou la 1ʳᵉ ligne sélectionnée) copie **et colle** son contenu dans l'endroit où vous saisiez du texte (fenêtre cachée, Ctrl+V envoyé sur Windows).
 - **Search** — recherche multi-mots : sous-chaîne en priorité, bonus aux frontières de mots, épinglés prioritaires, navigation au clavier (↑/↓ + Entrée).
 - **Snippets** — réutilisation de textes fréquents (ajout / copie / suppression).
@@ -64,9 +65,11 @@ Tout est stocké dans `~/.clipstack/` :
 
 ```
 history.log          # une ligne par entrée : id \x1f ts \x1f kind \x1f pinned \x1f preview
-contents/<id>.txt    # contenu brut
+contents/<id>.txt    # contenu brut (texte, ou chemins des fichiers, un par ligne)
+contents/<id>.png    # image capturée (PNG)
 stack.queue          # file de collage (FIFO)
 snippets/<nom>.txt   # snippets
+search.db            # index FTS5 dérivé (régénéré paresseusement depuis history.log)
 seq                  # compteur d'ids
 gui-error.log        # log d'erreur au premier lancement (si échec)
 ```
@@ -75,7 +78,7 @@ gui-error.log        # log d'erreur au premier lancement (si échec)
 
 | Module | Rôle |
 | --- | --- |
-| `src/lib.rs` | Cœur `clipstack` : `util`, `store`, `classify`, `search`, `stack`, `snippets`, `secrets`, `clipboard` |
+| `src/lib.rs` | Cœur `clipstack` : `util`, `store`, `classify`, `search`, `index` (FTS5), `stack`, `snippets`, `secrets`, `clipboard` |
 | `gui/src-tauri/` | Backend Tauri (commandes IPC + thread de capture automatique) |
 | `frontend/` | Interface (HTML/CSS/JS statique, sans build step) — **style : `frontend/css/style.css` (tokens CSS variable en haut, sections claires, dark/light via `body[data-theme]`)** — refaire l'apparence = éditer ce fichier |
 
@@ -83,7 +86,7 @@ gui-error.log        # log d'erreur au premier lancement (si échec)
 - pas de JSON parsing (historique texte robuste) ;
 - pas de cryptage AES-256-GCM au repos (⚠️ secrets détectés et masqués à l'affichage, mais en clair sur disque) ;
 - aucun raccourci global / popup (prévu : `rdev` + Tauri) ;
-- pas de SQLite par défaut (prévu : `rusqlite` + FTS5).
+- `rusqlite` + FTS5 : index dérivé `search.db` (régénéré paresseusement) — `history.log` reste la source de vérité.
 
 ## Roadmap
 
@@ -95,8 +98,8 @@ gui-error.log        # log d'erreur au premier lancement (si échec)
 - [x] Fenêtre affichée au plus près du texte saisi (curseur) à l'appuie Win+V
 - [x] Popup type ORTU — fenêtre compacte always-on-top + raccourci global Win+V (masquable/affichable)
 - [x] Cryptage AES-256-GCM des secrets au repos (`aes-gcm` crate) — clé locale `~/.clipstack/.key` (600, Unix)
-- [ ] FTS5 (`rusqlite`) pour passer au-delà de 10^4 entrées
-- [ ] Capture d'images/fichiers (`arboard`)
+- [x] FTS5 (`rusqlite`) pour passer au-delà de 10^4 entrées — index dérivé paresseux (`search.db`), recherche en mémoire comme repli
+- [x] Capture d'images/fichiers (`arboard`) — images via `arboard` + stockage PNG ; fichiers via `get/set file_list` (kind=`file`, preview = nom du fichier, jamais supprimés avec l'entrée)
 - [ ] Capture multi-format (texte/couleurs/HTML)
 
 ## Légalité et crédits

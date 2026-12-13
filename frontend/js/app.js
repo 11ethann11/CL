@@ -421,6 +421,7 @@ async function loadDiagnostics() {
       `Données     ${d.data_dir}`,
       `Entrées     ${d.entries}   Pile ${d.stack_len}   Snippets ${d.snippets}`,
       `Presse-pap. ${d.clipboard_backend}`,
+      `Recherche  ${d.index_status}`,
     ].join("\n");
   } catch (err) {
     el("diagnostics-body").textContent = "Diagnostics indisponibles : " + err;

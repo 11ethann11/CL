@@ -11,7 +11,7 @@
 - **Autostart** — ClipBoardRS peut se lancer automatiquement avec Windows (/macOS/Linux) : toggle **« Au démarrage du PC »** dans les Paramètres (plugin `tauri-plugin-autostart`).
 - **Fenêtre personnalisée** — barre de titre propre (glissable, boutons Réduire/Fermer, pas de cadre natif) — entièrement stylable via `frontend/css/style.css`.
 - **Boutons Auto + ⚙** collés en haut à droite — plus de place dessous.
-- **Popup type ORTU** — fenêtre compacte toujours au premier plan, masquée du taskbar ; **Win+V** affiche/masque la fenêtre.
+- **Popup type ORTU** — fenêtre compacte toujours au premier plan, masquée du taskbar ; **Win+V** affiche/masque la fenêtre — la fenêtre apparaît **au plus près du point où le texte est saisi** (recentrée sur le curseur, bornée à la zone de travail du moniteur).
 - **Historique local** — chaque copie est enregistrée (timestamp, type, contenu) dans `~/.clipstack/`.
 - **Auto-catégorisation** — URL, Code, JSON, Shell, Chemin, Secrets, Texte.
 - **Recherche floue** — sous-séquence avec bonus substring/préfixe et récence (déterministe).
@@ -52,7 +52,7 @@ Double-cliquez sur l'exe pour lancer la fenêtre.
 | **Paramètres (⚙)** | Ouvre le panneau Paramètres |
 | **Pile de collage** | Dans les Paramètres → bouton **Pile de collage** → vue avec **Coller le prochain** / **Vider** |
 | **Démarrage automatique** | Toggle **Au démarrage du PC** dans les Paramètres |
-| **Snippets** | Ajout / copie / suppression de textes réutilisables |
+| **Snippets** | Création + gestion dans les Paramètres (bouton « Snippets ») ; l'affichage des chips reste dans la vue principale (uniquement s'il y en a) |
 | **glisser-déposer** | Déposez du texte dans la fenêtre pour enregistrer un clip |
 | **Diagnostics** | Détails du runtime (version, dossier, compteurs, backend) |
 
@@ -87,6 +87,8 @@ gui-error.log        # log d'erreur au premier lancement (si échec)
 - [x] Démarrage automatique au démarrage du PC (`tauri-plugin-autostart`, toggle dans les Paramètres)
 - [x] Barre de titre personnalisée (glissable, Réduire/Fermer, pas de cadre natif)
 - [x] Panneau Paramètres riche (thème, pile de collage, statistiques, autostart)
+- [x] Icons SVG inline (remplace les emojis)
+- [x] Fenêtre affichée au plus près du texte saisi (curseur) à l'appuie Win+V
 - [x] Popup type ORTU — fenêtre compacte always-on-top + raccourci global Win+V (masquable/affichable)
 - [x] Cryptage AES-256-GCM des secrets au repos (`aes-gcm` crate) — clé locale `~/.clipstack/.key` (600, Unix)
 - [ ] FTS5 (`rusqlite`) pour passer au-delà de 10^4 entrées

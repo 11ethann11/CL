@@ -185,6 +185,46 @@ fn stats() -> StatsDto {
 }
 
 /// Raccourci global : Win+V affiche/masque la fenêtre (popup type ORTU).
+/// Affiche la fenêtre au plus près du point où le texte est saisi (le curseur
+/// de la souris) : recentre la fenêtre sur le curseur, bornée aux limites de la
+/// zone de travail du moniteur courant. Si la position du curseur ou du moniteur
+/// ne peut pas être trouvée, affiche simplement la fenêtre (repli).
+#[cfg(desktop)]
+fn show_near_cursor(w: &tauri::WebviewWindow) {
+    let cursor_pos = w.cursor_position().ok();
+    if let Some(cursor) = cursor_pos {
+        if let Some(monitor) = w.current_monitor().ok().flatten() {
+            // Taille physique de la fenêtre (ratio ≠ 1 entre logique et physique
+            // sur certains écrans : on utilise la taille physique comme la position).
+            let (win_w, win_h) = w
+                .outer_size()
+                .map(|s| (s.width as i32, s.height as i32))
+                .unwrap_or((470, 580));
+
+            // Zone de travail (pas tout l'écran : garde à l'écart des docks/barre des tâches).
+            let area = monitor.work_area;
+            let min_x = area.position.x;
+            let min_y = area.position.y;
+            let max_x = (min_x + area.size.width as i32 - win_w).max(min_x);
+            let max_y = (min_y + area.size.height as i32 - win_h).max(min_y);
+
+            // Centre la fenêtre sur le curseur.
+            let mut x = cursor.x as i32 - win_w / 2;
+            let mut y = cursor.y as i32 - win_h / 2;
+            x = x.clamp(min_x, max_x);
+            y = y.clamp(min_y, max_y);
+
+            let _ = w.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
+                x: x as f64,
+                y: y as f64,
+            }));
+        }
+    }
+
+    let _ = w.show();
+    let _ = w.set_focus();
+}
+
 #[cfg(desktop)]
 fn setup_global_shortcut(app: &mut tauri::App) -> tauri::Result<()> {
     use tauri::Manager;
@@ -201,8 +241,7 @@ fn setup_global_shortcut(app: &mut tauri::App) -> tauri::Result<()> {
                         if w.is_visible().unwrap_or(true) {
                             let _ = w.hide();
                         } else {
-                            let _ = w.show();
-                            let _ = w.set_focus();
+                            show_near_cursor(&w);
                         }
                     }
                 }

@@ -86,14 +86,18 @@ function renderEntries() {
         <div class="meta">${escapeHtml(e.ts_human)}</div>
       </div>
       <div class="actions">
-        <button class="icon-btn ${e.pinned ? "active" : ""}" data-action="pin" title="${e.pinned ? "Désépingler" : "Épingler"}">${e.pinned ? "★" : "☆"}</button>
-        <button class="icon-btn" data-action="stack" title="Ajouter à la pile de collage">⇄</button>
-        <button class="icon-btn" data-action="copy" title="Copier dans le presse-papiers">📋</button>
-        <button class="icon-btn danger" data-action="delete" title="Supprimer">🗑</button>
+        <button class="icon-btn ${e.pinned ? "active" : ""}" data-action="pin" title="${e.pinned ? "Désépingler" : "Épingler"}">${e.pinned ? icon("icon-star-filled") : icon("icon-star")}</button>
+        <button class="icon-btn" data-action="stack" title="Ajouter à la pile de collage">${icon("icon-swap")}</button>
+        <button class="icon-btn" data-action="copy" title="Copier dans le presse-papiers">${icon("icon-copy")}</button>
+        <button class="icon-btn danger" data-action="delete" title="Supprimer">${icon("icon-trash")}</button>
       </div>
     `;
     ul.appendChild(li);
   }
+}
+
+function icon(name) {
+  return `<svg class="icon"><use href="#${name}"/></svg>`;
 }
 
 function renderStack() {
@@ -105,7 +109,7 @@ function renderStack() {
   if (badge) badge.textContent = n;
   if (count) count.textContent = n;
   if (n === 0) {
-    ul.innerHTML = `<li class="stack-empty">File vide — ajoutez du clip avec ⇄</li>`;
+    ul.innerHTML = `<li class="stack-empty">File vide — ajoutez du clip avec ${icon("icon-swap")}</li>`;
     return;
   }
   ul.innerHTML = "";
@@ -123,23 +127,44 @@ function renderStack() {
   });
 }
 
+function renderSnippetChips(container, showEmpty) {
+  if (!container) return;
+  container.innerHTML = "";
+  if (!state.snippets.length) {
+    if (showEmpty) container.innerHTML = `<li class="stack-empty">Aucun snippet.</li>`;
+    return;
+  }
+  for (const name of state.snippets) {
+    const li = document.createElement("li");
+    li.innerHTML = `<button class="chip" data-action="copy-snippet" data-name="${escapeAttr(name)}" title="Copier « ${escapeAttr(name)} »">${escapeHtml(name)}<span class="x" data-action="del-snippet" data-name="${escapeAttr(name)}" title="Supprimer">${icon("icon-close")}</span></button>`;
+    container.appendChild(li);
+  }
+}
+
 async function renderSnippets() {
   try {
     state.snippets = await invoke("list_snippets");
   } catch (err) {
     state.snippets = [];
   }
-  const ul = el("snippets-list");
-  ul.innerHTML = "";
-  if (!state.snippets.length) {
-    ul.innerHTML = `<li class="stack-empty">Aucun snippet.</li>`;
-    return;
+  const n = state.snippets.length;
+  const badge = el("snippets-badge");
+  const countMain = el("snippets-count");
+  const viewCount = el("snippets-view-count");
+  if (badge) badge.textContent = n;
+  if (countMain) countMain.textContent = n;
+  if (viewCount) viewCount.textContent = n;
+
+  // Affichage dans la vue principale : seulement si des snippets existent
+  const section = el("snippets-section");
+  const list = el("snippets-list");
+  if (section) section.classList.toggle("hidden", n === 0);
+  if (list) {
+    if (n === 0) list.innerHTML = "";
+    else renderSnippetChips(list, false);
   }
-  for (const name of state.snippets) {
-    const li = document.createElement("li");
-    li.innerHTML = `<button class="chip" data-action="copy-snippet" data-name="${escapeAttr(name)}" title="Copier « ${escapeAttr(name)} »">${escapeHtml(name)}<span class="x" data-action="del-snippet" data-name="${escapeAttr(name)}" title="Supprimer">✕</span></button>`;
-    ul.appendChild(li);
-  }
+  // Version « paramètres » (vue détaillée)
+  renderSnippetChips(el("snippets-view-list"), true);
 }
 
 function escapeHtml(s) {
@@ -237,6 +262,40 @@ async function clearStack() {
   }
 }
 
+async function addSnippetFromForm(nameEl, valueEl) {
+  const name = nameEl.value.trim();
+  const value = valueEl.value.trim();
+  if (!name || !value) return;
+  try {
+    await invoke("add_snippet", { name, content: value });
+    nameEl.value = "";
+    valueEl.value = "";
+    toast("Snippet « " + name + " » ajouté ✓");
+    await renderSnippets();
+  } catch (err) {
+    toast("Échec : " + err);
+  }
+}
+
+async function handleSnippetClick(e) {
+  const chip = e.target.closest(".chip");
+  if (!chip) return;
+  const name = chip.dataset.name;
+  if (e.target.closest(".x")) {
+    const ok = await confirmModal("Supprimer le snippet ?", `« ${name} » sera supprimé.`);
+    if (!ok) return;
+    try {
+      await invoke("delete_snippet", { name });
+      await renderSnippets();
+    } catch (err) { toast("Échec : " + err); }
+    return;
+  }
+  try {
+    await invoke("copy_snippet", { name });
+    toast("Snippet « " + name + " » copié ✓");
+  } catch (err) { toast("Échec : " + err); }
+}
+
 function bindEvents() {
   const search = el("search");
   let t;
@@ -274,40 +333,10 @@ function bindEvents() {
   el("btn-stack-next").addEventListener("click", stackNext);
   el("btn-stack-clear").addEventListener("click", clearStack);
 
-  el("snippet-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const name = el("snippet-name").value.trim();
-    const value = el("snippet-value").value.trim();
-    if (!name || !value) return;
-    try {
-      await invoke("add_snippet", { name, content: value });
-      el("snippet-name").value = "";
-      el("snippet-value").value = "";
-      toast("Snippet « " + name + " » ajouté ✓");
-      await renderSnippets();
-    } catch (err) {
-      toast("Échec : " + err);
-    }
-  });
-
-  el("snippets-list").addEventListener("click", async (e) => {
-    const chip = e.target.closest(".chip");
-    if (!chip) return;
-    const name = chip.dataset.name;
-    if (e.target.classList.contains("x")) {
-      const ok = await confirmModal("Supprimer le snippet ?", `« ${name} » sera supprimé.`);
-      if (!ok) return;
-      try {
-        await invoke("delete_snippet", { name });
-        await renderSnippets();
-      } catch (err) { toast("Échec : " + err); }
-      return;
-    }
-    try {
-      await invoke("copy_snippet", { name });
-      toast("Snippet « " + name + " » copié ✓");
-    } catch (err) { toast("Échec : " + err); }
-  });
+  const mainSnippets = el("snippets-list");
+  if (mainSnippets) mainSnippets.addEventListener("click", handleSnippetClick);
+  const viewSnippets = el("snippets-view-list");
+  if (viewSnippets) viewSnippets.addEventListener("click", handleSnippetClick);
 
   // Drag & drop de texte dans la fenêtre → enregistre le clip
   document.addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("drag-over"); });
@@ -406,7 +435,7 @@ function initTheme() {
   });
 }
 
-/* ===== Barre de titre (boutons de fenêtre) ===== */
+/* ===== Barre de titre ===== */
 function initTitlebar() {
   const win = window.__TAURI__ && window.__TAURI__.window && window.__TAURI__.window.getCurrentWindow
     ? window.__TAURI__.window.getCurrentWindow()
@@ -417,7 +446,6 @@ function initTitlebar() {
     if (min) min.addEventListener("click", () => { win.minimize().catch(() => {}); });
     if (close) close.addEventListener("click", () => { win.close().catch(() => {}); });
   }
-  // Barre de titre non interactive hors Tauri (vitrine) : rien à faire
 }
 
 /* ===== Démarrage automatique au démarrage du PC ===== */
@@ -436,38 +464,22 @@ async function initAutostart() {
       await invoke(enable ? "plugin:autostart|enable" : "plugin:autostart|disable");
       toast(enable ? "Démarrage automatique activé ✓" : "Démarrage automatique désactivé");
     } catch (err) {
-      sw.checked = !enable; // rétablit l'état précédent
+      sw.checked = !enable;
       toast("Échec : " + err);
     }
   });
 }
 
-/* ===== Pile de collage (vue ouverte depuis les Paramètres) ===== */
+/* ===== Vues (pile de collage / snippets) ===== */
 function setStackViewOpen(open) {
   const view = el("stack-view");
-  if (!view) return;
-  view.classList.toggle("open", open);
+  if (view) view.classList.toggle("open", open);
+}
+function setSnippetsViewOpen(open) {
+  const view = el("snippets-view");
+  if (view) view.classList.toggle("open", open);
 }
 
-function initStack() {
-  const openBtn = el("btn-open-stack");
-  const closeBtn = el("stack-close");
-  const view = el("stack-view");
-  if (!openBtn || !view) return;
-  openBtn.addEventListener("click", () => {
-    setSettingsOpen(false);
-    setStackViewOpen(true);
-  });
-  if (closeBtn) closeBtn.addEventListener("click", () => setStackViewOpen(false));
-  view.addEventListener("click", (e) => {
-    if (e.target === view) setStackViewOpen(false);
-  });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") setStackViewOpen(false);
-  });
-}
-
-/* ===== Paramètres (⚙) ===== */
 function setSettingsOpen(open) {
   const gear = el("btn-settings");
   const panel = el("settings-panel");
@@ -498,6 +510,54 @@ function initSettings() {
   });
 }
 
+function initViews() {
+  // Pile de collage
+  const openStack = el("btn-open-stack");
+  const closeStack = el("stack-close");
+  const stackView = el("stack-view");
+  if (openStack && stackView) {
+    openStack.addEventListener("click", () => {
+      setSettingsOpen(false);
+      setStackViewOpen(true);
+    });
+  }
+  if (closeStack) closeStack.addEventListener("click", () => setStackViewOpen(false));
+  if (stackView) {
+    stackView.addEventListener("click", (e) => { if (e.target === stackView) setStackViewOpen(false); });
+  }
+
+  // Snippets
+  const openSnippets = el("btn-open-snippets");
+  const closeSnippets = el("snippets-close");
+  const snippetsView = el("snippets-view");
+  const snippetForm = el("snippet-view-form");
+  const snippetName = el("snippet-view-name");
+  const snippetValue = el("snippet-view-value");
+  if (openSnippets && snippetsView) {
+    openSnippets.addEventListener("click", () => {
+      setSettingsOpen(false);
+      setSnippetsViewOpen(true);
+    });
+  }
+  if (closeSnippets) closeSnippets.addEventListener("click", () => setSnippetsViewOpen(false));
+  if (snippetsView) {
+    snippetsView.addEventListener("click", (e) => { if (e.target === snippetsView) setSnippetsViewOpen(false); });
+  }
+  if (snippetForm) {
+    snippetForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await addSnippetFromForm(snippetName, snippetValue);
+    });
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      setStackViewOpen(false);
+      setSnippetsViewOpen(false);
+    }
+  });
+}
+
 async function init() {
   if (!window.__TAURI__) {
     fatal("Interface Tauri introuvable (window.__TAURI__ absent). L'app ne peut pas charger.");
@@ -506,8 +566,8 @@ async function init() {
   initTheme();
   initTitlebar();
   initAutostart();
-  initStack();
   initSettings();
+  initViews();
   bindEvents();
   loadDiagnostics();
   initCapture();

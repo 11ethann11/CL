@@ -7,7 +7,7 @@ const invoke = async (cmd, args = {}) => {
 };
 
 const el = (id) => document.getElementById(id);
-const state = { query: "", entries: [], stackIds: [], snippets: [], stats: null };
+const state = { query: "", entries: [], stackIds: [], snippets: [], stats: null, selected: 0 };
 
 function toast(msg) {
   const t = el("toast");
@@ -51,6 +51,11 @@ async function refresh() {
     renderStats();
     renderEntries();
     renderStack();
+    // Re-apply highlight after re-render (e.g. clip_captured refresh)
+    if (document.activeElement === el("search")) {
+      const items = el("entries").querySelectorAll("li.entry.selected");
+      if (items[0]) items[0].scrollIntoView({ block: "nearest" });
+    }
   } catch (err) {
     toast("Erreur : " + err);
   }
@@ -74,10 +79,13 @@ function renderEntries() {
     ul.innerHTML = `<li class="stack-empty">Aucune entrée. Copiez du contenu — il apparaît automatiquement.</li>`;
     return;
   }
-  for (const e of state.entries) {
+  if (state.selected >= state.entries.length) state.selected = state.entries.length - 1;
+  if (state.selected < 0) state.selected = 0;
+  state.entries.forEach((e, idx) => {
     const li = document.createElement("li");
-    li.className = "entry" + (e.pinned ? " pinned" : "");
+    li.className = "entry" + (e.pinned ? " pinned" : "") + (idx === state.selected ? " selected" : "");
     li.dataset.id = e.id;
+    li.dataset.index = idx;
     const kindClass = "kind-" + (e.kind || "text").toLowerCase();
     li.innerHTML = `
       <span class="kind-badge ${kindClass}">${escapeHtml(e.kind || "text")}</span>
@@ -88,12 +96,13 @@ function renderEntries() {
       <div class="actions">
         <button class="icon-btn ${e.pinned ? "active" : ""}" data-action="pin" title="${e.pinned ? "Désépingler" : "Épingler"}">${e.pinned ? icon("icon-star-filled") : icon("icon-star")}</button>
         <button class="icon-btn" data-action="stack" title="Ajouter à la pile de collage">${icon("icon-swap")}</button>
-        <button class="icon-btn" data-action="copy" title="Copier dans le presse-papiers">${icon("icon-copy")}</button>
+        <button class="icon-btn" data-action="copy" title="Copier et coller dans la saisie">${icon("icon-copy")}</button>
         <button class="icon-btn danger" data-action="delete" title="Supprimer">${icon("icon-trash")}</button>
       </div>
     `;
+    if (idx === state.selected) li.scrollIntoView({ block: "nearest" });
     ul.appendChild(li);
-  }
+  });
 }
 
 function icon(name) {
@@ -167,6 +176,18 @@ async function renderSnippets() {
   renderSnippetChips(el("snippets-view-list"), true);
 }
 
+function moveSelection(delta) {
+  const list = state.entries;
+  if (!list.length) return;
+  state.selected = (state.selected + delta + list.length) % list.length;
+  renderEntries();
+}
+
+function pasteSelectedEntry() {
+  const e = state.entries[state.selected] || state.entries[0];
+  if (e) copyEntry(e.id);
+}
+
 function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
@@ -185,12 +206,12 @@ async function confirmSecretSteal(id, text) {
 async function copyEntry(id) {
   const ok = await confirmSecretSteal(
     id,
-    "Ce clip est détecté comme un secret. Son contenu sera écrit en clair dans votre presse-papiers système. Voulez-vous vraiment continuer ?"
+    "Ce clip est détecté comme un secret. Son contenu sera écrit en clair dans votre presse-papiers système et collé dans la fenêtre de saisie. Voulez-vous vraiment continuer ?"
   );
   if (!ok) return;
   try {
-    await invoke("copy_entry", { id });
-    toast("Copié ✓");
+    // Copie + colle directement dans la fenêtre où tu saisissais
+    await invoke("copy_and_paste", { id });
   } catch (err) {
     toast("Échec : " + err);
   }
@@ -241,9 +262,8 @@ async function stackNext() {
       );
       if (!ok) return;
     }
-    const id = await invoke("stack_next");
-    if (id) toast("Coller prochain ✓ (" + id + ")");
-    else toast("File vide");
+    const id = await invoke("stack_paste_next");
+    if (!id) toast("File vide");
     await refresh();
   } catch (err) {
     toast("Échec : " + err);
@@ -291,8 +311,7 @@ async function handleSnippetClick(e) {
     return;
   }
   try {
-    await invoke("copy_snippet", { name });
-    toast("Snippet « " + name + " » copié ✓");
+    await invoke("snippet_and_paste", { name });
   } catch (err) { toast("Échec : " + err); }
 }
 
@@ -301,14 +320,18 @@ function bindEvents() {
   let t;
   search.addEventListener("input", () => {
     state.query = search.value;
+    state.selected = 0;
     clearTimeout(t);
     t = setTimeout(refresh, 120);
   });
+  search.addEventListener("focus", () => { state.selected = 0; renderEntries(); });
 
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { search.value = ""; state.query = ""; refresh(); }
-    if (e.key === "Enter" && state.entries[0] && document.activeElement === search) {
-      copyEntry(state.entries[0].id);
+    if (e.key === "Escape") { search.value = ""; state.query = ""; state.selected = 0; refresh(); }
+    if (document.activeElement === search) {
+      if (e.key === "ArrowDown") { e.preventDefault(); moveSelection(1); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); moveSelection(-1); }
+      else if (e.key === "Enter") { e.preventDefault(); pasteSelectedEntry(); }
     }
   });
 
@@ -435,7 +458,7 @@ function initTheme() {
   });
 }
 
-/* ===== Barre de titre ===== */
+/* ===== Barre de titre — fermer/réduire = cache la fenêtre (pas la fermeture) ===== */
 function initTitlebar() {
   const win = window.__TAURI__ && window.__TAURI__.window && window.__TAURI__.window.getCurrentWindow
     ? window.__TAURI__.window.getCurrentWindow()
@@ -443,8 +466,8 @@ function initTitlebar() {
   const min = el("win-minimize");
   const close = el("win-close");
   if (win) {
-    if (min) min.addEventListener("click", () => { win.minimize().catch(() => {}); });
-    if (close) close.addEventListener("click", () => { win.close().catch(() => {}); });
+    if (min) min.addEventListener("click", () => { win.hide().catch(() => {}); });
+    if (close) close.addEventListener("click", () => { win.hide().catch(() => {}); });
   }
 }
 

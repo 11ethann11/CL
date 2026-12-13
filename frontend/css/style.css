@@ -862,3 +862,13 @@ body.drag-over::after {
   #snippet-form { grid-template-columns: 1fr; }
   .settings-panel { width: calc(100vw - 24px); }
 }
+
+/* Sélection clavier dans la liste */
+.entry.selected {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.entry.selected:hover {
+  background: var(--accent-soft);
+}

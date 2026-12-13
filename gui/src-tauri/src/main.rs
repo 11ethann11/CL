@@ -1,12 +1,14 @@
+#![windows_subsystem = "windows"]
+
 //! ClipBoardRS GUI — backend Tauri (Windows / Linux / macOS).
 //!
 //! Thin IPC commands over the shared `clipstack` core.
 //! The frontend is plain HTML/JS (no build step). Secrets are masked
 //! both in list previews and in content — never shown in the GUI.
 
-// NOTE: windows_subsystem = "windows" is deliberately NOT set.
-// A silent failure with no console is invisible for a first-build tool —
-// we prefer a flashing console window so the user can see the error.
+// NOTE: no console window on Windows — the GUI stays a clean app.
+// Startup errors are still logged to ~/.clipstack/gui-error.log (and shown
+// in the frontend overlay) rather than flashing a console.
 
 use tauri::Emitter;
 use clipstack::{classify, clipboard, snippets, search, stack as paste_stack, store, util};
@@ -328,6 +330,10 @@ fn save_clip(text: String) -> Result<String, String> {
 
 fn main() {
     let result = tauri::Builder::default()
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .invoke_handler(tauri::generate_handler![
             list_entries,
             search_entries,

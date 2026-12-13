@@ -7,7 +7,10 @@
 ## Fonctionnalités
 
 - **Capture automatique** du presse-papiers (thread dédié, 500 ms, désactivable via le bouton **Auto** dans la fenêtre).
-- **Paramètres (⚙)** — panneau latéral sous la topbar : thème clair/sombre + statistiques (déplacées depuis l'affichage principal pour laisser plus de place).
+- **Paramètres (⚙)** — panneau flottant sous la topbar : thème clair/sombre, **Pile de collage** (vue séparée), **Démarrage automatique au démarrage du PC**, statistiques.
+- **Autostart** — ClipBoardRS peut se lancer automatiquement avec Windows (/macOS/Linux) : toggle **« Au démarrage du PC »** dans les Paramètres (plugin `tauri-plugin-autostart`).
+- **Fenêtre personnalisée** — barre de titre propre (glissable, boutons Réduire/Fermer, pas de cadre natif) — entièrement stylable via `frontend/css/style.css`.
+- **Boutons Auto + ⚙** collés en haut à droite — plus de place dessous.
 - **Popup type ORTU** — fenêtre compacte toujours au premier plan, masquée du taskbar ; **Win+V** affiche/masque la fenêtre.
 - **Historique local** — chaque copie est enregistrée (timestamp, type, contenu) dans `~/.clipstack/`.
 - **Auto-catégorisation** — URL, Code, JSON, Shell, Chemin, Secrets, Texte.
@@ -33,7 +36,7 @@ cargo build --release
 
 Double-cliquez sur l'exe pour lancer la fenêtre.
 
-**Si la fenêtre ne s'ouvre pas :** lancez l'exe directement — une fenêtre console apparaîtra en cas d'erreur et un log détaillé sera écrit dans `~/.clipstack/gui-error.log`. Note : la GUI n'utilise volontairement pas `windows_subsystem = "windows"` pour que les erreurs de démarrage soient visibles.
+**Si la fenêtre ne s'ouvre pas :** lancez l'exe directement — la GUI ne garde volontairement plus de fenêtre console (`windows_subsystem = "windows"`) ; les erreurs de démarrage sont tout de même écrites dans `~/.clipstack/gui-error.log` et affichées dans la fenêtre overlay.
 
 ## Utilisation
 
@@ -46,7 +49,9 @@ Double-cliquez sur l'exe pour lancer la fenêtre.
 | **Épingler** (☆/★) | Épingle un clip (jamais purgé) |
 | **⇄** | Ajoute le clip à la pile de collage |
 | **🗑** | Supprime un clip (confirmation) |
-| **Pile de collage** | Bouton **Coller le prochain** → recopie le premier clip de la file |
+| **Paramètres (⚙)** | Ouvre le panneau Paramètres |
+| **Pile de collage** | Dans les Paramètres → bouton **Pile de collage** → vue avec **Coller le prochain** / **Vider** |
+| **Démarrage automatique** | Toggle **Au démarrage du PC** dans les Paramètres |
 | **Snippets** | Ajout / copie / suppression de textes réutilisables |
 | **glisser-déposer** | Déposez du texte dans la fenêtre pour enregistrer un clip |
 | **Diagnostics** | Détails du runtime (version, dossier, compteurs, backend) |
@@ -68,7 +73,7 @@ gui-error.log        # log d'erreur au premier lancement (si échec)
 | --- | --- |
 | `src/lib.rs` | Cœur `clipstack` : `util`, `store`, `classify`, `search`, `stack`, `snippets`, `secrets`, `clipboard` |
 | `gui/src-tauri/` | Backend Tauri (commandes IPC + thread de capture automatique) |
-| `frontend/` | Interface (HTML/CSS/JS statique, sans build step) |
+| `frontend/` | Interface (HTML/CSS/JS statique, sans build step) — **style : `frontend/css/style.css` (tokens CSS variable en haut, sections claires, dark/light via `body[data-theme]`)** — refaire l'apparence = éditer ce fichier |
 
 **Façons de faire planche à trac** :
 - pas de JSON parsing (historique texte robuste) ;
@@ -79,6 +84,9 @@ gui-error.log        # log d'erreur au premier lancement (si échec)
 ## Roadmap
 
 - [x] Thème clair/sombre (persisté via localStorage)
+- [x] Démarrage automatique au démarrage du PC (`tauri-plugin-autostart`, toggle dans les Paramètres)
+- [x] Barre de titre personnalisée (glissable, Réduire/Fermer, pas de cadre natif)
+- [x] Panneau Paramètres riche (thème, pile de collage, statistiques, autostart)
 - [x] Popup type ORTU — fenêtre compacte always-on-top + raccourci global Win+V (masquable/affichable)
 - [x] Cryptage AES-256-GCM des secrets au repos (`aes-gcm` crate) — clé locale `~/.clipstack/.key` (600, Unix)
 - [ ] FTS5 (`rusqlite`) pour passer au-delà de 10^4 entrées

@@ -17,6 +17,7 @@ serde = { version = "1", features = ["derive"] }
 # Plugin desktop uniquement (Windows/Linux/macOS)
 [target."cfg(not(any(target_os = \"android\", target_os = \"ios\")))".dependencies]
 tauri-plugin-global-shortcut = "2"
+tauri-plugin-autostart = "2.0.0"
 
 [build-dependencies]
 tauri-build = { version = "2" }

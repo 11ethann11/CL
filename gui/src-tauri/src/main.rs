@@ -499,21 +499,20 @@ fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
         })
         .build(app)?;
 
-    // Capture la fermeture (Alt+F4, bouton OS…) → on cache au lieu de fermer
+    // Capture la fermeture (Alt+F4, bouton OS…) ET le clic hors de la fenêtre
+    // → on cache au lieu de quitter. La fenêtre reste dans le tray.
     if let Some(w) = app.get_webview_window("main") {
         let app_handle = app_handle.clone();
         w.on_window_event(move |event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                if let Some(w) = app_handle.get_webview_window("main") {
-                    let _ = w.hide();
+            let hide = match event {
+                tauri::WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    true
                 }
-            }
-        });
-        let app_handle = app_handle.clone();
-        // Clic hors de la fenêtre → elle se cache (reste dans le tray)
-        w.on_window_event(move |event| {
-            if let tauri::WindowEvent::Focused(false) = event {
+                tauri::WindowEvent::Focused(false) => true,
+                _ => false,
+            };
+            if hide {
                 if let Some(w) = app_handle.get_webview_window("main") {
                     let _ = w.hide();
                 }

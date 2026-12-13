@@ -7,6 +7,7 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Secret,
+    Color,
     Url,
     Json,
     Shell,
@@ -19,6 +20,7 @@ impl Kind {
     pub fn as_str(&self) -> &'static str {
         match self {
             Kind::Secret => "secret",
+            Kind::Color => "color",
             Kind::Url => "url",
             Kind::Json => "json",
             Kind::Shell => "shell",
@@ -31,6 +33,7 @@ impl Kind {
     pub fn label(&self) -> &'static str {
         match self {
             Kind::Secret => "Secret",
+            Kind::Color => "Couleur",
             Kind::Url => "URL",
             Kind::Json => "JSON",
             Kind::Shell => "Shell",
@@ -325,6 +328,69 @@ fn looks_like_code(t: &str) -> bool {
     false
 }
 
+/// Teste si un caractère est acceptable dans un appel colorimé
+/// (hex, rgb, hsl, hwb, lab, lch, oklch, oklab — pas de parenthèses
+/// non équilibrées côté contenu).
+fn is_color_char(c: char) -> bool {
+    c.is_ascii_alphanumeric()
+        || c == ' '
+        || c == '.'
+        || c == ','
+        || c == '%'
+        || c == '/'
+        || c == '-'
+        || c == '+'
+        || c == '('
+        || c == ')'
+}
+
+/// Détecte une chaîne "couleur" : hex (#rgb / #rgba / #rrggbb / #rrggbbaa)
+/// ou fonction couleur (rgb, rgba, hsl, hsla, hwb, lab, lch, oklch, oklab).
+/// Pattern strict : le contenu entre parenthèses doit être valide et
+/// équilibré.
+fn looks_like_color(t: &str) -> bool {
+    let trimmed = t.trim();
+    if trimmed.is_empty() || trimmed.len() > 120 {
+        return false;
+    }
+    // Hex
+    if let Some(rest) = trimmed.strip_prefix('#') {
+        return matches!(rest.len(), 3 | 4 | 6 | 8)
+            && rest.chars().all(|c| c.is_ascii_hexdigit());
+    }
+    // Fonctions couleur (whole-string match)
+    let low = trimmed.to_lowercase();
+    for prefix in [
+        "oklch(", "oklab(", "rgb(", "rgba(", "hsl(", "hsla(", "hwb(", "lab(", "lch(",
+    ] {
+        if !low.starts_with(prefix) || !low.ends_with(')') {
+            continue;
+        }
+        let mut depth = 0i32;
+        let mut saw_digit = false;
+        for c in trimmed.chars() {
+            match c {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth < 0 {
+                        return false;
+                    }
+                }
+                _ if !is_color_char(c) => return false,
+                _ => {}
+            }
+            if c.is_ascii_digit() {
+                saw_digit = true;
+            }
+        }
+        if depth == 0 && saw_digit {
+            return true;
+        }
+    }
+    false
+}
+
 /// Catégorise un contenu selon une priorité stable.
 pub fn classify(content: &str) -> Kind {
     let trimmed = content.trim();
@@ -334,6 +400,10 @@ pub fn classify(content: &str) -> Kind {
     // Secrets en premier : visés pour le masquage.
     if looks_like_secret(trimmed) {
         return Kind::Secret;
+    }
+    // Couleurs : pattern strict, très spécifique (hex / fonctions couleur).
+    if looks_like_color(trimmed) {
+        return Kind::Color;
     }
     if looks_like_url(trimmed) {
         return Kind::Url;
@@ -401,6 +471,34 @@ mod tests {
             classify("fn main() { println!(\"hi\"); }"),
             Kind::Code
         );
+    }
+
+    #[test]
+    fn classifies_color_hex() {
+        assert_eq!(classify("#fff"), Kind::Color);
+        assert_eq!(classify("#ffffff"), Kind::Color);
+        assert_eq!(classify("#ff0000"), Kind::Color);
+        assert_eq!(classify("#1f64b0"), Kind::Color);
+        assert_eq!(classify("#12345678"), Kind::Color);
+        assert_eq!(classify("#abcd"), Kind::Color);
+        // invalide : chiffres non hex
+        assert_ne!(classify("#ggg123"), Kind::Color);
+        // longueur 5 non hex
+        assert_ne!(classify("#abcde"), Kind::Color);
+    }
+
+    #[test]
+    fn classifies_color_functions() {
+        assert_eq!(classify("rgb(255, 0, 0)"), Kind::Color);
+        assert_eq!(classify("rgba(0%, 50%, 25%, 0.5)"), Kind::Color);
+        assert_eq!(classify("hsl(120, 50%, 50%)"), Kind::Color);
+        assert_eq!(classify("hsla(0, 100%, 50%, 0.8)"), Kind::Color);
+        assert_eq!(classify("hwb(120 50 50)"), Kind::Color);
+        assert_eq!(classify("oklch(0.7 0.1 180)"), Kind::Color);
+        assert_eq!(classify("lab(50% 20 30)"), Kind::Color);
+        // parenthèses non équilibrées / contenu non colorimé
+        assert_ne!(classify("rgb(1 2"), Kind::Color);
+        assert_ne!(classify("hello world"), Kind::Color);
     }
 
     #[test]

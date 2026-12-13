@@ -217,6 +217,35 @@ pub fn write_files(paths: &[PathBuf]) -> Result<(), String> {
         .map_err(|e| format!("écriture fichiers impossible : {}", e))
 }
 
+/// Lit le contenu HTML (text/html) du presse-papiers.
+/// Renvoie `None` si le presse-papiers ne contient pas de format HTML.
+pub fn read_html() -> Result<Option<String>, String> {
+    let mut clipboard = arboard::Clipboard::new()
+        .map_err(|e| format!("presse-papiers indisponible : {}", e))?;
+    match clipboard.get().html() {
+        Ok(html) => {
+            let t = html.trim().to_string();
+            if t.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(t))
+            }
+        }
+        Err(arboard::Error::ContentNotAvailable) => Ok(None),
+        Err(e) => Err(format!("lecture HTML impossible : {}", e)),
+    }
+}
+
+/// Écrit un HTML (+ texte alternatif en plain text) dans le presse-papiers.
+pub fn write_html(html: &str, alt_text: Option<&str>) -> Result<(), String> {
+    let mut clipboard = arboard::Clipboard::new()
+        .map_err(|e| format!("presse-papiers indisponible : {}", e))?;
+    clipboard
+        .set()
+        .html(html.to_string(), alt_text.map(|a| a.to_string()))
+        .map_err(|e| format!("écriture HTML impossible : {}", e))
+}
+
 /// Message d'aide pour installer la dépendance système.
 pub fn install_hint() -> &'static str {
     match backend() {

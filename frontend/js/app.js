@@ -92,11 +92,19 @@ function renderEntries() {
     li.dataset.index = idx;
     const kindClass = "kind-" + (e.kind || "text").toLowerCase();
     const isImage = e.kind === "image";
+    const isColor = e.kind === "color";
+    const isHtml = e.kind === "html";
+    const badgeText = isImage ? "image" : isHtml ? "html" : e.kind || "text";
+    const swatch = isColor ? `<span class="color-swatch" style="background:${escapeAttr(e.preview)}"></span>` : "";
     li.innerHTML = `
-      <span class="kind-badge ${kindClass}">${escapeHtml(isImage ? "image" : e.kind || "text")}</span>
+      <span class="kind-badge ${kindClass}">${escapeHtml(badgeText)}</span>
       <div class="body">
         ${isImage
           ? `<div class="preview preview-image" title="${escapeAttr(e.preview)}"><img class="entry-thumb" alt="Image" loading="lazy" /></div>`
+          : isColor
+          ? `<div class="preview preview-color" title="${escapeAttr(e.preview)}">${swatch}<span class="preview-color-text">${escapeHtml(e.preview)}</span></div>`
+          : isHtml
+          ? `<div class="preview preview-html" title="${escapeAttr(e.preview)}"><span class="html-tag">&lt;/&gt;</span>${escapeHtml(e.preview)}</div>`
           : `<div class="preview" title="${escapeAttr(e.preview)}">${escapeHtml(e.preview)}</div>`}
         <div class="meta">${escapeHtml(e.ts_human)}</div>
       </div>

@@ -59,7 +59,7 @@ fn stored_mtime(conn: &Connection) -> Option<i64> {
     let mut stmt = conn
         .prepare("SELECT value FROM meta WHERE key = 'built_mtime'")
         .ok()?;
-    let mut rows = stmt.query([]).ok()?;
+    let mut rows = stmt.query(params![]).ok()?;
     if let Some(row) = rows.next().ok()? {
         let v: String = row.get(0).ok()?;
         v.parse().ok()
@@ -81,7 +81,7 @@ fn set_mtime(conn: &Connection, mtime: i64) -> rusqlite::Result<()> {
 fn rebuild(conn: &Connection) -> rusqlite::Result<usize> {
     let entries = store::load_entries().unwrap_or_default();
     let tx = conn.unchecked_transaction()?;
-    tx.execute("DELETE FROM items_fts", [])?;
+    tx.execute("DELETE FROM items_fts", params![])?;
     {
         let mut stmt = tx.prepare(
             "INSERT INTO items_fts(id, ts, kind, pinned, preview) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -118,7 +118,7 @@ pub fn fresh() -> rusqlite::Result<usize> {
         rebuild(&conn)
     } else {
         Ok(conn
-            .query_row("SELECT COUNT(*) FROM items_fts", [], |r| r.get::<_, i64>(0))
+            .query_row("SELECT COUNT(*) FROM items_fts", params![], |r| r.get::<_, i64>(0))
             .unwrap_or(0) as usize)
     }
 }
@@ -205,7 +205,7 @@ mod tests {
             .join(" ");
         let fragment = match_fragment(&q);
         // 8 mots au maximum — 8 préfixes « x * »
-        assert_eq!(fragment.matches(' *').count(), 8);
+        assert_eq!(fragment.matches(" *").count(), 8);
         assert_eq!(fragment.matches(" AND ").count(), 7);
     }
 }

@@ -213,7 +213,7 @@ pub fn write_files(paths: &[PathBuf]) -> Result<(), String> {
         .map_err(|e| format!("presse-papiers indisponible : {}", e))?;
     clipboard
         .set()
-        .file_list(paths.iter().map(|p| p.as_path()))
+        .file_list(paths)
         .map_err(|e| format!("écriture fichiers impossible : {}", e))
 }
 

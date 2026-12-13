@@ -14,12 +14,13 @@
 - **Cache hors fenêtre** — cliquer à l'extérieur de la fenêtre → elle se cache (pas de sortie ; tray gère).
 - **Popup type ORTU** — fenêtre compacte toujours au premier plan, masquée du taskbar ; **Win+V** affiche/masque la fenêtre — la fenêtre apparaît **au plus près du point où le texte est saisi** (recentrée sur le curseur, bornée à la zone de travail du moniteur) ; icône dans la barre des tâches (tray) : clic = afficher/masquer, menu = affichage / quitter ; fermer ou réduire la fenêtre ne l'**arrête pas** — elle se masque simplement et reste dans le tray.
 - **Historique local** — chaque copie est enregistrée (timestamp, type, contenu) dans `~/.clipstack/`.
-- **Auto-catégorisation** — URL, Code, JSON, Shell, Chemin, Secrets, Texte.
+- **Auto-catégorisation** — URL, Couleur, Code, JSON, Shell, Chemin, Secrets, Texte. Les couleurs (hex `#rgb`/`#rgba`/`#rrggbb`/`#rrggbbaa`, fonctions `rgb()`/`hsl()`/`oklch()`/`hwb()`/`lab()`…) sont reconnues dès la capture et affichées avec une swatch colorée.
 - **Recherche floue** — phrase exacte > sous-chaîne > sous-séquence, recherche multi-mots (tous les mots doivent matcher), bonus aux frontières de mots et à la récence ; épinglés prioritaires, navigation ↑/↓ + Entrée.
 - **Masquage des secrets** — détection dès la première copie (tokens LLM, clés AWS/Google, GitHub PAT, Stripe, Slack, mots de passe/api_key/token), affichage masqué (`sk-abc…7890`), jamais en clair. **Secrets chiffrés au repos** (AES-256-GCM, clé locale générée dans `~/.clipstack/.key`). Copier un secret demande une confirmation explicite.
 - **Pile de collage (paste stack)** — file FIFO : bouton **Coller le prochain** recopie **et colle directement** dans la fenêtre de saisie, la fenêtre se masque.
 - **Images** — capture des images copiées (`arboard` → PNG in `contents/<id>.png`) avec thumbnail dans la liste, copier/coller (y compris direct dans la fenêtre de saisie) identique au texte.
 - **Fichiers** — capture des fichiers copiés (chemin exact conservé dans `contents/<id>.txt`, kind `file`, preview = nom du fichier), copier via `set file_list` (les fichiers réels ne sont jamais supprimés).
+- **HTML** — capture des copies formatées (`arboard` → `text/html`) : le code HTML brut est stocké dans `contents/<id>.txt`, preview = texte brut sans balises · recopié via `set html` (avec alternative texte) au collage. Un HTML dont le texte ressemble à un secret est traité comme un secret (chiffré, masqué).
 - **Paste direct** — cliquer sur un clip (ou la 1ʳᵉ ligne sélectionnée) copie **et colle** son contenu dans l'endroit où vous saisiez du texte (fenêtre cachée, Ctrl+V envoyé sur Windows).
 - **Search** — recherche multi-mots : sous-chaîne en priorité, bonus aux frontières de mots, épinglés prioritaires, navigation au clavier (↑/↓ + Entrée).
 - **Snippets** — réutilisation de textes fréquents (ajout / copie / suppression).
@@ -65,7 +66,7 @@ Tout est stocké dans `~/.clipstack/` :
 
 ```
 history.log          # une ligne par entrée : id \x1f ts \x1f kind \x1f pinned \x1f preview
-contents/<id>.txt    # contenu brut (texte, ou chemins des fichiers, un par ligne)
+contents/<id>.txt    # contenu brut (texte, chemins des fichiers, HTML brut, ou payload chiffré si secret)
 contents/<id>.png    # image capturée (PNG)
 stack.queue          # file de collage (FIFO)
 snippets/<nom>.txt   # snippets
@@ -84,9 +85,9 @@ gui-error.log        # log d'erreur au premier lancement (si échec)
 
 **Façons de faire planche à trac** :
 - pas de JSON parsing (historique texte robuste) ;
-- pas de cryptage AES-256-GCM au repos (⚠️ secrets détectés et masqués à l'affichage, mais en clair sur disque) ;
 - aucun raccourci global / popup (prévu : `rdev` + Tauri) ;
 - `rusqlite` + FTS5 : index dérivé `search.db` (régénéré paresseusement) — `history.log` reste la source de vérité.
+- secrets : AES-256-GCM au repos (`~/.clipstack/.key`), masquage à l'affichage, jamais indexés (exclus de `search.db`).
 
 ## Roadmap
 
@@ -100,7 +101,7 @@ gui-error.log        # log d'erreur au premier lancement (si échec)
 - [x] Cryptage AES-256-GCM des secrets au repos (`aes-gcm` crate) — clé locale `~/.clipstack/.key` (600, Unix)
 - [x] FTS5 (`rusqlite`) pour passer au-delà de 10^4 entrées — index dérivé paresseux (`search.db`), recherche en mémoire comme repli
 - [x] Capture d'images/fichiers (`arboard`) — images via `arboard` + stockage PNG ; fichiers via `get/set file_list` (kind=`file`, preview = nom du fichier, jamais supprimés avec l'entrée)
-- [ ] Capture multi-format (texte/couleurs/HTML)
+- [x] Capture multi-format (texte/couleurs/HTML) — détection couleur (hex + fonctions colorimétriques) avec swatch, capture HTML (`arboard.get().html()`, contenu brut dans `contents/<id>.txt`, preview = texte dépouillé, recopié via `set html`)
 
 ## Légalité et crédits
 

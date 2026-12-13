@@ -284,6 +284,65 @@ pub fn get_files(id: &str) -> io::Result<Vec<std::path::PathBuf>> {
         .collect())
 }
 
+/// Crée une entrée « HTML » : stocke l'HTML brut dans `contents/<id>.txt`.
+/// Le preview est le texte brut (sans balises), tronqué à 100 caractères,
+/// ou « HTML (N caractères) » si le texte est vide.
+///
+/// Si le texte dépouillé ressemble à un secret (préfixe connu, champ
+/// `password=…`), l'entrée est classée « secret » (contenu chiffré, preview
+/// masqué par le GUI) plutôt qu'« html » — pareil que pour un clip texte.
+pub fn add_html_entry(html: &str) -> io::Result<String> {
+    let trimmed = html.trim();
+    if trimmed.is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "HTML vide"));
+    }
+    util::ensure_dirs()?;
+    let id = next_id()?;
+    let ts = util::now_unix();
+
+    let stripped = util::strip_html_tags(trimmed);
+    let is_secret = crate::classify::classify(&stripped) == crate::classify::Kind::Secret;
+
+    let mut preview: String = stripped.chars().take(100).collect();
+    if preview.chars().count() < stripped.chars().count() {
+        preview.push('…');
+    }
+    if preview.is_empty() {
+        preview = format!("HTML ({} caractères)", trimmed.chars().count());
+    }
+
+    let kind = if is_secret { "secret" } else { "html" };
+
+    let mut entry = Entry::new(kind, &preview, id, ts);
+    let mut candidate = entry.id.clone();
+    let mut suffix = 0u32;
+    while util::content_path(&candidate).exists() {
+        suffix += 1;
+        candidate = format!("{}{:02x}", entry.id, suffix);
+    }
+    entry.id = candidate;
+
+    let payload = if is_secret {
+        encrypt_secret_payload(trimmed)?
+    } else {
+        trimmed.as_bytes().to_vec()
+    };
+    fs::write(util::content_path(&entry.id), payload)?;
+
+    // Ligne dans history.log
+    let mut f = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(util::history_path())?;
+    if let Err(e) = writeln!(f, "{}", entry.to_line()) {
+        let _ = fs::remove_file(util::content_path(&entry.id));
+        return Err(e);
+    }
+    f.sync_all()?;
+
+    Ok(entry.id)
+}
+
 /// Lit et incrémente le compteur d'ids (unicité séquentielle).
 fn next_id() -> io::Result<String> {
     let seq_path = util::data_dir().join("seq");

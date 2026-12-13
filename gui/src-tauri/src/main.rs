@@ -40,6 +40,7 @@ static PREVIOUS_WINDOW: Mutex<isize> = Mutex::new(0);
 static WRITTEN_TEXT: Mutex<Option<String>> = Mutex::new(None);
 static WRITTEN_IMAGE: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 static WRITTEN_FILES: Mutex<Option<Vec<PathBuf>>> = Mutex::new(None);
+static WRITTEN_HTML: Mutex<Option<String>> = Mutex::new(None);
 
 #[derive(Serialize, Clone)]
 struct EntryDto {
@@ -201,6 +202,8 @@ fn get_content(id: String) -> String {
                 return format!("Image ({})", e.preview);
             } else if e.kind == "file" {
                 return format!("Fichier ({})", e.preview);
+            } else if e.kind == "html" {
+                return format!("HTML ({})", e.preview);
             }
         }
     }
@@ -232,18 +235,29 @@ fn copy_entry(id: String) -> Result<(), String> {
         *WRITTEN_IMAGE.lock().unwrap() = Some(bytes);
         *WRITTEN_TEXT.lock().unwrap() = None;
         *WRITTEN_FILES.lock().unwrap() = None;
+        *WRITTEN_HTML.lock().unwrap() = None;
+    } else if entry.kind == "html" {
+        let content = store::get_content(&entry.id).map_err(to_err)?;
+        let alt = util::strip_html_tags(&content);
+        clipboard::write_html(&content, Some(&alt)).map_err(to_err)?;
+        *WRITTEN_HTML.lock().unwrap() = Some(content);
+        *WRITTEN_TEXT.lock().unwrap() = None;
+        *WRITTEN_IMAGE.lock().unwrap() = None;
+        *WRITTEN_FILES.lock().unwrap() = None;
     } else if entry.kind == "file" {
         let paths = store::get_files(&entry.id).map_err(to_err)?;
         clipboard::write_files(&paths).map_err(to_err)?;
         *WRITTEN_FILES.lock().unwrap() = Some(paths);
         *WRITTEN_TEXT.lock().unwrap() = None;
         *WRITTEN_IMAGE.lock().unwrap() = None;
+        *WRITTEN_HTML.lock().unwrap() = None;
     } else {
         let content = store::get_content(&entry.id).map_err(to_err)?;
         clipboard::write_clipboard(&content).map_err(to_err)?;
         *WRITTEN_TEXT.lock().unwrap() = Some(content);
         *WRITTEN_IMAGE.lock().unwrap() = None;
         *WRITTEN_FILES.lock().unwrap() = None;
+        *WRITTEN_HTML.lock().unwrap() = None;
     }
     Ok(())
 }
@@ -301,18 +315,29 @@ fn paste_entry_content(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
         *WRITTEN_IMAGE.lock().unwrap() = Some(bytes);
         *WRITTEN_TEXT.lock().unwrap() = None;
         *WRITTEN_FILES.lock().unwrap() = None;
+        *WRITTEN_HTML.lock().unwrap() = None;
+    } else if entry.kind == "html" {
+        let content = store::get_content(&entry.id).map_err(to_err)?;
+        let alt = util::strip_html_tags(&content);
+        clipboard::write_html(&content, Some(&alt)).map_err(to_err)?;
+        *WRITTEN_HTML.lock().unwrap() = Some(content);
+        *WRITTEN_TEXT.lock().unwrap() = None;
+        *WRITTEN_IMAGE.lock().unwrap() = None;
+        *WRITTEN_FILES.lock().unwrap() = None;
     } else if entry.kind == "file" {
         let paths = store::get_files(&entry.id).map_err(to_err)?;
         clipboard::write_files(&paths).map_err(to_err)?;
         *WRITTEN_FILES.lock().unwrap() = Some(paths);
         *WRITTEN_TEXT.lock().unwrap() = None;
         *WRITTEN_IMAGE.lock().unwrap() = None;
+        *WRITTEN_HTML.lock().unwrap() = None;
     } else {
         let content = store::get_content(&entry.id).map_err(to_err)?;
         clipboard::write_clipboard(&content).map_err(to_err)?;
         *WRITTEN_TEXT.lock().unwrap() = Some(content);
         *WRITTEN_IMAGE.lock().unwrap() = None;
         *WRITTEN_FILES.lock().unwrap() = None;
+        *WRITTEN_HTML.lock().unwrap() = None;
     }
 
     // Cache la fenêtre (la fenêtre de saisie redevient active)
@@ -344,6 +369,8 @@ fn snippet_and_paste(name: String, app: tauri::AppHandle) -> Result<(), String> 
     clipboard::write_clipboard(&content).map_err(to_err)?;
     *WRITTEN_TEXT.lock().unwrap() = Some(content);
     *WRITTEN_IMAGE.lock().unwrap() = None;
+    *WRITTEN_FILES.lock().unwrap() = None;
+    *WRITTEN_HTML.lock().unwrap() = None;
     // Cache la fenêtre (la fenêtre de saisie redevient active)
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.hide();
@@ -394,18 +421,29 @@ fn stack_next() -> Result<Option<String>, String> {
                 *WRITTEN_IMAGE.lock().unwrap() = Some(bytes);
                 *WRITTEN_TEXT.lock().unwrap() = None;
                 *WRITTEN_FILES.lock().unwrap() = None;
+                *WRITTEN_HTML.lock().unwrap() = None;
+            } else if e.kind == "html" {
+                let content = store::get_content(id).map_err(to_err)?;
+                let alt = util::strip_html_tags(&content);
+                clipboard::write_html(&content, Some(&alt)).map_err(to_err)?;
+                *WRITTEN_HTML.lock().unwrap() = Some(content);
+                *WRITTEN_TEXT.lock().unwrap() = None;
+                *WRITTEN_IMAGE.lock().unwrap() = None;
+                *WRITTEN_FILES.lock().unwrap() = None;
             } else if e.kind == "file" {
                 let paths = store::get_files(id).map_err(to_err)?;
                 clipboard::write_files(&paths).map_err(to_err)?;
                 *WRITTEN_FILES.lock().unwrap() = Some(paths);
                 *WRITTEN_TEXT.lock().unwrap() = None;
                 *WRITTEN_IMAGE.lock().unwrap() = None;
+                *WRITTEN_HTML.lock().unwrap() = None;
             } else {
                 let content = store::get_content(id).map_err(to_err)?;
                 clipboard::write_clipboard(&content).map_err(to_err)?;
                 *WRITTEN_TEXT.lock().unwrap() = Some(content);
                 *WRITTEN_IMAGE.lock().unwrap() = None;
                 *WRITTEN_FILES.lock().unwrap() = None;
+                *WRITTEN_HTML.lock().unwrap() = None;
             }
         }
     }
@@ -637,6 +675,7 @@ fn start_watcher(app: tauri::AppHandle) {
         let mut last_text: Option<String> = None;
         let mut last_image: Option<Vec<u8>> = None;
         let mut last_files: Option<Vec<PathBuf>> = None;
+        let mut last_html: Option<String> = None;
         loop {
             std::thread::sleep(std::time::Duration::from_millis(500));
             if !CAPTURE_ENABLED.load(Ordering::SeqCst) {
@@ -647,6 +686,39 @@ fn start_watcher(app: tauri::AppHandle) {
             let just_text = WRITTEN_TEXT.lock().unwrap().clone();
             let just_image = WRITTEN_IMAGE.lock().unwrap().clone();
             let just_files = WRITTEN_FILES.lock().unwrap().clone();
+            let just_html = WRITTEN_HTML.lock().unwrap().clone();
+
+            // 0) HTML — priorité si présent (copie formatée : la version
+            // HTML est fidèle). Une fois l'HTML archivé, on continue.
+            let html = match clipboard::read_html() {
+                Ok(Some(h)) => Some(h),
+                Ok(None) => None,
+                Err(_) => None,
+            };
+            if let Some(h) = html {
+                if !h.trim().is_empty() {
+                    if let Some(j) = &just_html {
+                        if h == *j {
+                            WRITTEN_HTML.lock().unwrap().take();
+                            last_html = Some(h);
+                            last_text = None;
+                            last_image = None;
+                            last_files = None;
+                            continue;
+                        }
+                    }
+                    if last_html.as_deref() != Some(h.as_str()) {
+                        if store::add_html_entry(&h).is_ok() {
+                            last_html = Some(h.clone());
+                            last_text = None;
+                            last_image = None;
+                            last_files = None;
+                            let _ = app.emit("clip_captured", ());
+                        }
+                    }
+                    continue;
+                }
+            }
 
             // 1) Texte — priorité s'il existe et est utile.
             let text = match clipboard::read_clipboard() {
@@ -661,6 +733,7 @@ fn start_watcher(app: tauri::AppHandle) {
                             last_text = Some(t);
                             last_image = None;
                             last_files = None;
+                            last_html = None;
                             continue;
                         }
                     }
@@ -670,6 +743,7 @@ fn start_watcher(app: tauri::AppHandle) {
                             last_text = Some(t.clone());
                             last_image = None;
                             last_files = None;
+                            last_html = None;
                             let _ = app.emit("clip_captured", ());
                         }
                     }
@@ -692,6 +766,7 @@ fn start_watcher(app: tauri::AppHandle) {
                             last_image = Some(bytes);
                             last_text = None;
                             last_files = None;
+                            last_html = None;
                             continue;
                         }
                     }
@@ -702,6 +777,7 @@ fn start_watcher(app: tauri::AppHandle) {
                         last_image = Some(bytes);
                         last_text = None;
                         last_files = None;
+                        last_html = None;
                         let _ = app.emit("clip_captured", ());
                     }
                     continue;
@@ -720,6 +796,7 @@ fn start_watcher(app: tauri::AppHandle) {
                         last_files = Some(files);
                         last_text = None;
                         last_image = None;
+                        last_html = None;
                         continue;
                     }
                 }
@@ -730,6 +807,7 @@ fn start_watcher(app: tauri::AppHandle) {
                     last_files = Some(files);
                     last_text = None;
                     last_image = None;
+                    last_html = None;
                     let _ = app.emit("clip_captured", ());
                 }
             }

@@ -62,6 +62,90 @@ pub fn now_unix() -> i64 {
         .unwrap_or(0)
 }
 
+/// Supprime les balises HTML (et leur script/style) pour produire un
+/// preview texte brut. Le texte conservé conserve sa casse.
+pub fn strip_html_tags(html: &str) -> String {
+    let chars: Vec<char> = html.chars().collect();
+    let n = chars.len();
+    let mut out = String::new();
+    let mut i = 0usize;
+
+    // Préfixe ASCII insensible à la casse, comparé sur les `char` de `html`.
+    fn starts_with_ci(slice: &[char], pos: usize, prefix: &str) -> bool {
+        let mut pos = pos;
+        for p in prefix.chars() {
+            match slice.get(pos) {
+                Some(&c) if c.to_ascii_lowercase() == p.to_ascii_lowercase() => pos += 1,
+                _ => return false,
+            }
+        }
+        true
+    }
+
+    while i < n {
+        // <script> / <style> : sauter le bloc entier (y compris le contenu)
+        if starts_with_ci(&chars, i, "<script") {
+            i += 7; // on casse le préfixe, on repart après "<script"
+            let mut depth = 1i32;
+            while i < n && depth > 0 {
+                if starts_with_ci(&chars, i, "<script") {
+                    depth += 1;
+                    i += 7;
+                } else if starts_with_ci(&chars, i, "</script>") {
+                    depth -= 1;
+                    i += 9;
+                } else {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        if starts_with_ci(&chars, i, "<style") {
+            i += 6;
+            let mut depth = 1i32;
+            while i < n && depth > 0 {
+                if starts_with_ci(&chars, i, "<style") {
+                    depth += 1;
+                    i += 6;
+                } else if starts_with_ci(&chars, i, "</style>") {
+                    depth -= 1;
+                    i += 8;
+                } else {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        let c = chars[i];
+        if c == '<' {
+            // saute la balise jusqu'au '>' puis recommence
+            match chars[i..].iter().position(|&x| x == '>') {
+                Some(rel) => i += rel + 1,
+                None => i = n,
+            }
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+
+    // Normaliser les espaces multiples
+    let mut result = String::new();
+    let mut prev_space = false;
+    for c in out.chars() {
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+            if !prev_space && !result.is_empty() {
+                result.push(' ');
+            }
+            prev_space = true;
+        } else {
+            result.push(c);
+            prev_space = false;
+        }
+    }
+    result.trim().to_string()
+}
+
 /// Preview d'une ligne, sans sauts de ligne ni séparateurs internes.
 pub fn one_line_preview(s: &str, max_chars: usize) -> String {
     let mut flat = String::new();
@@ -171,6 +255,28 @@ mod tests {
     #[test]
     fn mask_short_secret_is_all_dots() {
         assert_eq!(mask_secret("short"), "•".repeat(8));
+    }
+
+    #[test]
+    fn strip_html_removes_tags_and_collapses_space() {
+        assert_eq!(strip_html_tags("<b>Hello</b> <i>world</i>"), "Hello world");
+        assert_eq!(strip_html_tags("<p>one</p>\n<p>two</p>"), "one two");
+    }
+
+    #[test]
+    fn strip_html_drops_script_and_style_blocks() {
+        let html = "<p>Keep</p><script>alert('x')</script><style>.a{}</style><p>Also</p>";
+        assert_eq!(strip_html_tags(html), "Keep Also");
+    }
+
+    #[test]
+    fn strip_html_tags_are_case_insensitive() {
+        assert_eq!(strip_html_tags("<B>Hi</B> <SCRIPT>x</SCRIPT><p>there</p>"), "Hi there");
+    }
+
+    #[test]
+    fn strip_html_handles_unclosed_tags() {
+        assert_eq!(strip_html_tags("<b>Unclosed"), "Unclosed");
     }
 
     #[test]

@@ -145,7 +145,8 @@ fn paste_into_foreground_window(hwnd: isize) {
     if hwnd == 0 {
         return;
     }
-    let hwnd = unsafe { std::mem::transmute::<isize, HWND>(hwnd) };
+    // HWND wraps a *mut core::ffi::c_void (wrapper types)
+    let hwnd = HWND(hwnd as *mut core::ffi::c_void);
     unsafe {
         let _ = SetForegroundWindow(hwnd);
     }
@@ -164,8 +165,8 @@ fn paste_into_foreground_window(hwnd: isize) {
         },
     };
     let inputs = vec![
-        key_event(VK_CONTROL, 0),
-        key_event(VK_V, 0),
+        key_event(VK_CONTROL, KEYBD_EVENT_FLAGS(0)),
+        key_event(VK_V, KEYBD_EVENT_FLAGS(0)),
         key_event(VK_V, KEYEVENTF_KEYUP),
         key_event(VK_CONTROL, KEYEVENTF_KEYUP),
     ];
@@ -307,7 +308,7 @@ fn show_near_cursor(w: &tauri::WebviewWindow) {
     // utilisée par le collage direct (`copy_and_paste`).
     #[cfg(windows)]
     {
-        let hwnd = unsafe { GetForegroundWindow() } as isize;
+        let hwnd = unsafe { GetForegroundWindow() }.0 as isize;
         if hwnd != 0 {
             *PREVIOUS_WINDOW.lock().unwrap() = hwnd;
         }

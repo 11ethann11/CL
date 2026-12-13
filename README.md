@@ -37,10 +37,38 @@ Prérequis : toolchain Rust (≥ 1.70). Windows : **WebView2 Runtime** (inclus p
 cd gui/src-tauri
 cargo build --release
 # Le binaire : gui/src-tauri/target/release/clipstack-gui (produit **ClipBoardRS**)
-# (ou : cargo tauri build  → installeur .exe / .dmg / .AppImage)
+# (ou : cargo tauri build  → installeur .exe / .dmg / .deb)
 ```
 
 Double-cliquez sur l'exe pour lancer la fenêtre.
+
+## Installeur
+
+L'installeur se compile avec le même pipeline que l'app : **Tauri CLI**.
+
+Prérequis : CLI Tauri en mode global (`cargo install tauri-cli --locked`), puis :
+
+```bash
+# Scripts prêts à l'emploi (dépendent du scripter choisit)
+./scripts/build-installer.sh      # macOS / Linux
+./scripts/build-installer.ps1     # Windows (PowerShell)
+
+# Ou directement :
+cd gui/src-tauri
+cargo tauri build
+```
+
+Sortie :
+
+| Plateforme | Installeur | Dossier |
+| --- | --- | --- |
+| Windows | `ClipBoardRS_<version>_x64-setup.exe` (NSIS, Français/Anglais, installe pour l'utilisateur courant sans admin) | `target/release/bundle/nsis/` |
+| macOS | `ClipBoardRS_<version>_<arch>.dmg` (.app inclus) | `target/release/bundle/dmg/` |
+| Linux | `ClipBoardRS_<version>_<arch>.deb` | `target/release/bundle/deb/` |
+
+**CI (GitHub Actions)** — `.github/workflows/installer.yml` construit les trois installeurs sur push d'un tag `v*` *(draft release créée automatiquement)* ou via le dispatch manuel de la fenêtre Actions : Windows (NSIS), macOS (DMG), Linux (deb). Voir les artefacts « Installateur » pour la version builde.
+
+**Note** : `tauri.conf.json` + `tauri.windows.conf.json` / `tauri.macos.conf.json` / `tauri.linux.conf.json` (configs fusionnées — targets et options spécifiques par plateforme). Le NSIS Windows par défaut : `currentUser` (pas d'admin requis), bootstrapper WebView2 téléchargé au premier lancement.
 
 **Si la fenêtre ne s'ouvre pas :** lancez l'exe directement — la GUI ne garde volontairement plus de fenêtre console (`windows_subsystem = "windows"`) ; les enfants spawn (PowerShell/clip.exe) sont lancés avec `CREATE_NO_WINDOW` pour ne pas re-créer une console à chaque appel ; les erreurs de démarrage sont tout de même écrites dans `~/.clipstack/gui-error.log` et affichées dans la fenêtre overlay.
 

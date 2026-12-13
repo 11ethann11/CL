@@ -1,0 +1,56 @@
+name: Installateur
+
+# Construit les installeurs natifs (NSIS .exe Windows / .dmg macOS / .deb Linux)
+# et publie les artefacts — sur tags « v* » : une release draft est créée et
+# les installeurs uploadés. Sur dispatch manuel : build + artefacts seulement.
+#
+# Prérequis : le repo doit avoir les actions activées. La CI installe Rust,
+# les dépendances Linux/WebKit et exécute `tauri build` (via tauri-action).
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - windows-latest
+          - macos-latest
+          - ubuntu-22.04
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installer les dépendances Linux
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
+
+      - name: Préparer Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Construire l'app et l'installeur
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: gui/src-tauri
+          # Une release draft n'est créée que sur push d'un tag (jamais sur dispatch manuel)
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: ${{ github.ref_type == 'tag' && format('ClipBoardRS {0}', github.ref_name) || '' }}
+          releaseBody: See the assets below to download and install this version.
+          releaseDraft: true
+          uploadUpdaterJson: false
+          uploadUpdaterSignatures: false
+          uploadWorkflowArtifacts: true

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1f1f23"/>
+      <stop offset="1" stop-color="#09090b"/>
+    </linearGradient>
+    <linearGradient id="ac" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff7a3d"/>
+      <stop offset="1" stop-color="#ffb454"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="232" fill="url(#bg)"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="12"/>
+  <!-- feuille arrière (pile) -->
+  <rect x="300" y="262" width="440" height="520" rx="72" fill="none" stroke="url(#ac)" stroke-opacity="0.45" stroke-width="30" transform="rotate(11 512 522)"/>
+  <!-- presse-papiers -->
+  <rect x="276" y="276" width="440" height="520" rx="72" fill="url(#ac)"/>
+  <rect x="396" y="212" width="200" height="112" rx="44" fill="url(#ac)" stroke="#09090b" stroke-width="28"/>
+  <rect x="448" y="248" width="96" height="30" rx="15" fill="#09090b"/>
+  <rect x="356" y="450" width="280" height="40" rx="20" fill="#09090b" fill-opacity="0.85"/>
+  <rect x="356" y="530" width="280" height="40" rx="20" fill="#09090b" fill-opacity="0.85"/>
+  <rect x="356" y="610" width="170" height="40" rx="20" fill="#09090b" fill-opacity="0.85"/>
+</svg>

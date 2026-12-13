@@ -32,7 +32,7 @@
       "icons/icon.ico"
     ],
     "copyright": "© 2026 ClipBoardRS",
-    "licenseFile": "../../LICENSE",
+    "licenseFile": "../../LICENCE",
     "category": "Utility",
     "shortDescription": "ClipBoardRS — presse-papiers local pour PC",
     "longDescription": "ClipBoardRS est un presse-papiers local, open source et sans télémétrie : capture automatique des clips (texte, images, fichiers, couleurs, HTML), classification, recherche, épinglage, snippets, pile de collage et secrets chiffrés. Inspiré d'ORTU."

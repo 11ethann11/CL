@@ -28,7 +28,7 @@ windows = { version = "0.62", features = [
 ] }
 
 [build-dependencies]
-tauri-build = { version = "2" }
+tauri-build = { version = "2", features = [] }
 
 [profile.release]
 opt-level = 3

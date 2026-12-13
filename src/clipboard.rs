@@ -43,9 +43,27 @@ pub fn backend() -> Backend {
     }
 }
 
+/// Sur Windows, empêche le lancement d'un enfant de créer sa propre fenêtre
+/// console. Sans ce drapeau, un processus GUI (windows_subsystem = "windows")
+/// voit apparaître une console nouvelle à chaque appel — c'est ce qui rendait
+/// la cmd qui "s'ouvre et se ferme en boucle" au démarrage.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+#[cfg(windows)]
+fn no_console_child(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(windows))]
+fn no_console_child(_cmd: &mut Command) {}
+
 fn output(cmd: &str, args: &[&str]) -> Result<String, String> {
-    let out: Output = Command::new(cmd)
-        .args(args)
+    let mut command = Command::new(cmd);
+    command.args(args);
+    no_console_child(&mut command);
+    let out: Output = command
         .output()
         .map_err(|e| format!("commande « {} » impossible : {}", cmd, e))?;
     if !out.status.success() {
@@ -56,11 +74,14 @@ fn output(cmd: &str, args: &[&str]) -> Result<String, String> {
 }
 
 fn write_stdin(cmd: &str, args: &[&str], input: &str) -> Result<(), String> {
-    let mut child = Command::new(cmd)
+    let mut command = Command::new(cmd);
+    command
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+    no_console_child(&mut command);
+    let mut child = command
         .spawn()
         .map_err(|e| format!("commande « {} » impossible : {}", cmd, e))?;
 
